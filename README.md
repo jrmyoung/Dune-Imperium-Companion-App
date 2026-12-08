@@ -1,0 +1,60 @@
+# Arrakis Ledger: Dune: Imperium Uprising companion
+
+A phone-first scorekeeper and stats tracker for our Uprising games, loosely modeled on Lotus for MTG:
+a big tap-friendly table screen during the game, and a ledger of who won afterwards.
+
+It's a static web app (plain HTML/CSS/JS, no build step) and installs to your home screen as an app (PWA).
+It works offline after the first load.
+
+## Features
+
+**At the table**
+- Pick players, assign leaders (or 🎲 randomize), shuffle seat order. Seat 1 goes first.
+- Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
+- Per-player VP counters with big ± buttons, a round counter and a "hit 10 VP" alert.
+- Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.
+- Keeps the screen awake during a game where the browser supports it.
+
+**End of game**
+- Final tally: VP, spice, solari, water and troops in garrison.
+- The winner is picked automatically with Uprising tiebreakers (VP → spice → solari → water → troops), and you can override it.
+- Notes field for the trash talk.
+- **Log a finished game** if you forgot to start the timer (enter the length by hand).
+
+**Stats**
+- Player leaderboard: wins (legacy + logged), games played, win %, average VP.
+- Leader leaderboard: wins, times picked, win %.
+- Total time played, average and longest game.
+- Hall of fame & shame: biggest stomp, closest finish, slowest/fastest thinker, most-picked leader.
+
+**History & roster**
+- Full game log with every player's end-game stats. Delete mistakes.
+- Edit players and leaders. Leaders can have a table nickname (e.g. "Léa Seydoux" for Lady Margot Fenring).
+- Legacy (pre-app) win counts are editable per player and per leader.
+- Export/import a JSON backup, and export games as CSV for spreadsheets.
+
+## Legacy data it ships with
+
+| Player | Wins | | Leader | Wins |
+|---|---|---|---|---|
+| Yana | 5 | | Shaddam Corrino IV | 3 |
+| Jerm | 3 | | Lady Margot Fenring ("Léa Seydoux") | 3 |
+| Dea | 2 | | Muad'Dib | 3 |
+| Basti | 2 | | Feyd-Rautha Harkonnen | 2 |
+| Shaun | 1 | | Staban Tuek | 1 |
+| Phil | 1 | | Gurney Halleck | 1 |
+| Alex | 0 😢 | | "Black Girl" (rename me) | 1 |
+
+Legacy wins count toward the win totals. They don't count toward win % or averages, because we don't know how many games were played back then.
+
+## Running it
+
+- **Locally:** open `index.html` in a browser, or run `python3 -m http.server` in this folder and go to `http://localhost:8000`.
+- **Hosted (recommended):** any static host works: GitHub Pages (Settings → Pages → deploy from branch, root), Netlify, Cloudflare Pages or Vercel.
+  Open the URL on your phone, then use *Share → Add to Home Screen* (iOS) or *Install app* (Android).
+
+## Data & sharing
+
+Data lives in the browser's localStorage on **one device**. Pick one phone as the official scorekeeper,
+and use **Roster → Export backup** now and then so nothing is lost if that phone dies.
+If everyone needs to see live stats on their own phone, the next step is a small shared backend (e.g. Supabase or Firebase).
