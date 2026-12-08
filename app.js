@@ -9,6 +9,20 @@ const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
 // A seat's colour belongs to the player, not the seat position. Older data without one falls back to seat order.
 const colorIdx = (s, i) => Number.isInteger(s?.color) && SEAT_COLORS[s.color] ? s.color : i % SEAT_COLORS.length;
 const seatColor = (s, i) => SEAT_COLORS[colorIdx(s, i)];
+// Swordmaster and High Council: stored per seat as the round they were gained (null = never).
+const PERKS = [['sm', '🗡', 'Swordmaster', 'Sword'], ['hc', '🏛', 'High Council', 'Council']];
+const perkVal = v => (v === null || v === undefined || v === '' || v === false) ? null : Math.max(0, parseInt(v, 10) || 0);
+
+// Leader pictures: an uploaded asset id (shared ledger) or a small data: URL (this browser only).
+function leaderImg(id) {
+  const img = leader(id)?.img;
+  if (typeof img !== 'string' || !img) return '';
+  if (img.startsWith('data:image/')) return img;
+  return /^[A-Za-z0-9_-]{8,64}$/.test(img) ? '/_blob/' + img : '';
+}
+// Broken pictures (e.g. not served to this viewer) just disappear.
+document.addEventListener('error', e => { if (e.target?.tagName === 'IMG' && e.target.classList.contains('limg')) e.target.remove(); }, true);
+
 const STAT_FIELDS = [
   ['vp', 'VP'], ['spice', 'Spice'], ['solari', 'Solari'], ['water', 'Water'],
 ];
@@ -308,12 +322,24 @@ document.addEventListener('visibilitychange', () => keepAwake(liveRunning()));
 /* ---------- views ---------- */
 const view = () => document.getElementById('view');
 
+// Table view (landscape quadrants). 'auto' follows the phone's orientation; the buttons force it on or off
+// until the phone is rotated again.
+let quadPref = 'auto', hubOpen = false;
+const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } };
+let faceFlip = lsGet('arrakis-ledger.flip') !== '0';
+const landscapeMQ = window.matchMedia('(orientation: landscape) and (max-height: 600px)');
+const useQuad = () => quadPref === 'on' || (quadPref === 'auto' && landscapeMQ.matches);
+landscapeMQ.addEventListener?.('change', () => { quadPref = 'auto'; hubOpen = false; render(); });
+
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const inTable = tab === 'play' && S.live && !S.live.ending;
+  const quad = !!inTable && useQuad();
   document.body.classList.toggle('live', !!inTable);
-  view().innerHTML = banner() + (
-    tab === 'play' ? (S.live ? (S.live.ending ? endView() : liveView()) : setupView())
+  document.body.classList.toggle('quadmode', quad);
+  view().innerHTML = (quad ? '' : banner()) + (
+    tab === 'play' ? (S.live ? (S.live.ending ? endView() : quad ? quadView() : liveView()) : setupView())
     : tab === 'stats' ? statsView()
     : tab === 'history' ? historyView()
     : rosterView());
@@ -399,7 +425,8 @@ function liveView() {
   </div>
   <div class="seats n${L.seats.length}">
     ${L.seats.map((s, i) => `
-    <div class="seat ${L.active === i ? 'active' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}">
+    <div class="seat ${L.active === i ? 'active' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
+      ${leaderImg(s.leaderId) ? `<img class="limg ava" src="${esc(leaderImg(s.leaderId))}" alt="">` : ''}
       <div class="who">${esc(pName(s.playerId))}</div>
       <div class="ldr">${esc(lName(s.leaderId))}</div>
       <div class="vp">
@@ -408,6 +435,7 @@ function liveView() {
         <button class="plus" data-act="vp+" data-i="${i}" aria-label="plus">+</button>
       </div>
       <div class="vpl">victory points</div>
+      ${perkChips(s, i)}
       <div class="foot">
         <span>${L.active === i ? '<span class="turnflag">● THEIR TURN</span>' : `${s.turns} turns`}</span>
         <span>⏱ <span id="turn-${i}">0:00</span></span>
@@ -424,11 +452,82 @@ function liveView() {
     <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime">⚔️ Table<span class="tt" id="table-time">0:00</span></button>
     <button class="btn danger" data-act="end">End</button>
   </div>
+  <button class="btn ghost newround" data-act="quadOn">⛶ Table view (landscape quadrants)</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[L.round % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button></div>
   <p class="small muted" style="text-align:center">${L.active == null
     ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
     : 'Tap a card to give that player the turn. Use ⚔️ Table for combat or discussion.'}</p>`;
+}
+
+function perkChips(s, i) {
+  return `<div class="perks">${PERKS.map(([k, ico, , short]) => {
+    const r = perkVal(s[k]);
+    return `<button class="perk ${r !== null ? 'on' : ''}" data-act="perk" data-k="${k}" data-i="${i}" aria-pressed="${r !== null}">${ico} ${short}${r !== null ? ` <small>R${r}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+
+/* ----- table view: one quadrant per player, like a life-counter app ----- */
+function quadOrder(n) {
+  // Seat 1 bottom-left, then clockwise: up the left, across the top, back along the bottom.
+  if (n <= 1) return { top: [], bottom: [0] };
+  const b = Math.floor(n / 2), t = n - b;
+  const top = Array.from({ length: t }, (_, k) => k + 1);
+  const bottom = [0, ...Array.from({ length: b - 1 }, (_, k) => n - 1 - k)];
+  return { top, bottom };
+}
+
+function quadCard(i) {
+  const L = S.live, s = L.seats[i], img = leaderImg(s.leaderId);
+  return `
+  <div class="qcard ${L.active === i ? 'active' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
+    ${img ? `<img class="limg qimg" src="${esc(img)}" alt="">` : ''}
+    <div class="qshade"></div>
+    <div class="qinner">
+      <div class="qhead">
+        <div><div class="who">${esc(pName(s.playerId))}</div><div class="ldr">${esc(lName(s.leaderId))}</div></div>
+        <div class="qturn">${L.active === i ? '<span class="turnflag">● TURN</span> ' : ''}⏱ <span id="turn-${i}">0:00</span></div>
+      </div>
+      <div class="qvp">
+        <button data-act="vp-" data-i="${i}" aria-label="minus">−</button>
+        <span class="${s.vp >= L.vpTarget ? 'hit' : ''}">${s.vp}</span>
+        <button class="plus" data-act="vp+" data-i="${i}" aria-label="plus">+</button>
+      </div>
+      ${perkChips(s, i)}
+    </div>
+  </div>`;
+}
+
+function quadView() {
+  const L = S.live, { top, bottom } = quadOrder(L.seats.length);
+  return `
+  <div class="quad ${faceFlip ? 'flip' : ''}">
+    ${top.length ? `<div class="qrow qtop" style="--n:${top.length}">${top.map(quadCard).join('')}</div>` : ''}
+    <div class="qrow qbottom" style="--n:${bottom.length}">${bottom.map(quadCard).join('')}</div>
+    <div class="hub ${hubOpen ? 'open' : ''}">
+      <div class="hubmain">
+        <span class="hround">R${L.round}</span>
+        <span class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</span>
+        <button class="hbtn primary" data-act="next" aria-label="Next turn">▶</button>
+        <button class="hbtn ${L.active == null ? 'on' : ''}" data-act="tableTime" aria-label="Table time">⚔️</button>
+        <button class="hbtn" data-act="hubMenu" aria-label="Menu">☰</button>
+      </div>
+      ${hubOpen ? `
+      <div class="hubmenu">
+        <button class="btn" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button>
+        <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
+        <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
+        <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Top row faces players' : 'All upright'}</button>
+        <button class="btn" data-act="quadOff">▭ Exit table view</button>
+        <button class="btn danger" data-act="end">End game</button>
+      </div>` : ''}
+    </div>
+    <div class="nudge-bar" id="nudge" hidden>
+      <div class="grow"><b id="nudge-msg"></b></div>
+      <button class="btn primary" data-act="next">Next ▶</button>
+      <button class="btn ghost" data-act="snooze">Still thinking</button>
+    </div>
+  </div>`;
 }
 
 /* ----- end of game ----- */
@@ -466,16 +565,22 @@ function endView() {
         ${L.seats.map((s, i) => `<option value="${i}" ${i === winner ? 'selected' : ''}>${esc(pName(s.playerId))}${i === auto ? ' (by score)' : ''}</option>`).join('')}
       </select>
     </div>
+    <div class="row" style="margin-top:10px">
+      <span class="grow">Game ended in round</span>
+      <input type="number" inputmode="numeric" min="0" style="width:90px" value="${esc(L.round)}" data-field="round">
+    </div>
     ${L.manual ? `
     <div class="row" style="margin-top:10px">
       <span class="grow">Game length (minutes)</span>
-      <input type="number" inputmode="numeric" min="0" style="width:90px" value="${L.manualMinutes ?? ''}" data-field="manualMinutes">
-    </div>
-    <div class="row" style="margin-top:10px">
-      <span class="grow">Rounds</span>
-      <input type="number" inputmode="numeric" min="0" style="width:90px" value="${L.round}" data-field="round">
+      <input type="number" inputmode="numeric" min="0" style="width:90px" value="${esc(L.manualMinutes ?? '')}" data-field="manualMinutes">
     </div>` : `
-    <p class="muted small" style="margin:10px 0 0">⏱ ${clock(tRead(L.clock))} · ${L.round} round${L.round == 1 ? "" : "s"}</p>`}
+    <p class="muted small" style="margin:10px 0 0">⏱ ${clock(tRead(L.clock))}</p>`}
+  </div>
+
+  <div class="card">
+    <div class="small muted" style="margin-bottom:8px">Who got the Swordmaster and a High Council seat? (tap to toggle; the round is saved)</div>
+    ${L.seats.map((s, i) => `
+    <div class="row perkrow" style="--c:${seatColor(s, i)}"><span class="pname grow">${esc(pName(s.playerId))}</span>${perkChips(s, i)}</div>`).join('')}
   </div>
 
   <div class="card">
@@ -515,9 +620,32 @@ function computeStats() {
   return { P: [...P.values()], L: [...Ld.values()], totalMs, longest, closest, blowout };
 }
 
+function perkStats() {
+  // Only games logged since perks were tracked (their seats carry the sm/hc keys).
+  const games = S.games.filter(g => g.seats.some(x => 'sm' in x || 'hc' in x));
+  if (!games.length) return '';
+  const rows = PERKS.map(([k, ico, name]) => {
+    let got = 0, gotWin = 0, not = 0, notWin = 0, rounds = 0;
+    for (const g of games) g.seats.forEach((x, i) => {
+      const r = perkVal(x[k]), won = i === g.winner;
+      if (r !== null) { got++; rounds += r; if (won) gotWin++; } else { not++; if (won) notWin++; }
+    });
+    return `<tr><td class="nm">${ico} ${name}</td><td>${got}</td><td>${pct(gotWin, got)}</td><td>${pct(notWin, not)}</td><td>${got ? (rounds / got).toFixed(1) : '—'}</td></tr>`;
+  }).join('');
+  return `
+  <h2>Swordmaster &amp; High Council <span class="small muted">(${games.length} game${games.length === 1 ? '' : 's'})</span></h2>
+  <div class="card scroll-x">
+    <table class="board">
+      <tr><th>Perk</th><th>Taken</th><th>Win% with</th><th>Win% w/o</th><th>Avg rd</th></tr>
+      ${rows}
+    </table>
+  </div>`;
+}
+
 function statsView() {
   const st = computeStats();
   const n = S.games.length;
+  const rs = S.games.filter(g => num(g.rounds) > 0);
   const players = st.P.map(x => ({ ...x, total: x.wins + (x.p.legacyWins || 0) }))
     .sort((a, b) => b.total - a.total || b.wins - a.wins || a.p.name.localeCompare(b.p.name));
   const leaders = st.L.map(x => ({ ...x, total: x.wins + (x.l.legacyWins || 0) }))
@@ -543,7 +671,10 @@ function statsView() {
     <div class="kpi"><div class="v">${dur(st.totalMs)}</div><div class="l">Time on Arrakis</div></div>
     <div class="kpi"><div class="v">${n ? dur(st.totalMs / n) : '—'}</div><div class="l">Avg game</div></div>
     <div class="kpi"><div class="v">${players.reduce((a, x) => a + x.total, 0)}</div><div class="l">Wins all-time</div></div>
+    <div class="kpi"><div class="v">${rs.length ? (rs.reduce((a, g) => a + num(g.rounds), 0) / rs.length).toFixed(1) : '—'}</div><div class="l">Avg final round</div></div>
+    <div class="kpi"><div class="v">${rs.length ? clock(rs.reduce((a, g) => a + g.durationMs, 0) / rs.reduce((a, g) => a + num(g.rounds), 0)) : '—'}</div><div class="l">Avg round length</div></div>
   </div>
+  ${perkStats()}
 
   <h2>Players</h2>
   <div class="card scroll-x">
@@ -601,6 +732,7 @@ function editView() {
       </div>
       <div class="stat-row">
         ${STAT_FIELDS.map(([f, l]) => `<label><span>${l}</span><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-scope="edit" data-field="${f}" data-i="${i}"></label>`).join('')}
+        ${PERKS.map(([k, ico, , short]) => `<label><span>${ico} ${short} rd</span><input type="number" inputmode="numeric" min="0" placeholder="—" value="${perkVal(s[k]) ?? ''}" data-scope="edit" data-field="${k}" data-i="${i}"></label>`).join('')}
       </div>
     </div>`).join('')}
   </div>
@@ -630,15 +762,16 @@ function historyView() {
     <details class="game">
       <summary>
         <div class="row"><span class="ttl grow">🏆 ${esc(pName(w?.playerId))} <span class="muted">as ${esc(lName(w?.leaderId))}</span></span><span class="small muted">${dur(g.durationMs)}</span></div>
-        <div class="small muted">${dateStr(g.endedAt)} · ${g.seats.length} players · ${num(g.rounds)} round${num(g.rounds) === 1 ? "" : "s"} · ${ranked.map(r => `${esc(pName(r.s.playerId))} ${num(r.s.vp)}`).join(' · ')}</div>
+        <div class="small muted">${dateStr(g.endedAt)} · ${g.seats.length} players · ended round ${num(g.rounds) || '?'} · ${ranked.map(r => `${esc(pName(r.s.playerId))} ${num(r.s.vp)}`).join(' · ')}</div>
       </summary>
       <div class="body scroll-x">
         <table class="score-table">
-          <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>⏱/turn</th></tr>
+          <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>Perks</th><th>⏱/turn</th></tr>
           ${ranked.map(({ s, i }) => `
           <tr style="--c:${seatColor(s, i)}">
             <td><div class="pname">${esc(pName(s.playerId))}${i === g.winner ? ' 🏆' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}</div></td>
             ${STAT_FIELDS.map(([f]) => `<td>${num(s[f])}</td>`).join('')}
+            <td class="nowrap">${PERKS.map(([k, ico]) => perkVal(s[k]) !== null ? `${ico}${perkVal(s[k])}` : '').filter(Boolean).join(' ') || '—'}</td>
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
           </tr>`).join('')}
         </table>
@@ -673,13 +806,21 @@ function rosterView() {
     <div class="row small muted"><span class="grow">Official name / table nickname</span><span style="width:64px;text-align:center">Legacy wins</span><span style="width:36px"></span></div>
     ${S.leaders.map(l => `
     <div class="list-item">
+      <label class="pic" title="Upload a picture">
+        ${leaderImg(l.id) ? `<img class="limg" src="${esc(leaderImg(l.id))}" alt="">` : '<span>📷</span>'}
+        <input type="file" accept="image/*" data-change="leaderImg" data-id="${esc(l.id)}" hidden>
+      </label>
       <div class="grow" style="display:grid;gap:4px">
         <input type="text" value="${esc(l.name)}" data-edit="leader.name" data-id="${esc(l.id)}">
         <input type="text" placeholder="nickname (optional)" value="${esc(l.nick)}" data-edit="leader.nick" data-id="${esc(l.id)}">
       </div>
       <input type="number" min="0" inputmode="numeric" value="${l.legacyWins || 0}" data-edit="leader.legacyWins" data-id="${esc(l.id)}">
-      <button class="mini" data-act="delLeader" data-id="${esc(l.id)}" aria-label="remove">✕</button>
+      <div style="display:grid;gap:4px">
+        <button class="mini" data-act="delLeader" data-id="${esc(l.id)}" aria-label="remove leader">✕</button>
+        ${l.img ? `<button class="mini" data-act="clearImg" data-id="${esc(l.id)}" aria-label="remove picture" title="Remove picture">🚫</button>` : ''}
+      </div>
     </div>`).join('')}
+    <p class="small muted">Tap 📷 to add a picture of a leader. It shows behind their player in table view.</p>
     <button class="btn ghost" style="margin-top:10px" data-act="addLeader">＋ Add leader (e.g. expansions)</button>
   </div>
 
@@ -734,7 +875,7 @@ function pickColor(playerId, seats) {
 }
 
 function newSeat(s) {
-  return { playerId: s.playerId, leaderId: s.leaderId, color: s.color, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
+  return { playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: null, hc: null, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
 }
 
 const actions = {
@@ -818,6 +959,24 @@ const actions = {
     buzz(30);
     toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} goes first`);
   },
+  perk({ k, i }) {
+    const L = S.live, s = L?.seats[i];
+    if (!s) return;
+    const [, ico, name] = PERKS.find(p => p[0] === k);
+    if (perkVal(s[k]) !== null) { s[k] = null; toast(`${pName(s.playerId)}: ${name} removed`); }
+    else { s[k] = num(L.round) || 1; buzz(30); toast(`${ico} ${pName(s.playerId)} takes the ${name} (round ${s[k]})`); }
+  },
+  quadOn() {
+    quadPref = 'on'; hubOpen = false;
+    try { document.documentElement.requestFullscreen?.().catch(() => {}); } catch (_) { /* not allowed here */ }
+  },
+  quadOff() {
+    quadPref = 'off'; hubOpen = false;
+    try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch (_) { /* ignore */ }
+  },
+  hubMenu() { hubOpen = !hubOpen; },
+  flip() { faceFlip = !faceFlip; lsSet('arrakis-ledger.flip', faceFlip ? '1' : '0'); },
+  clearImg({ id }) { const l = leader(id); if (l) l.img = ''; },
   nudgeCycle() {
     const opts = [60, 90, 120, 180, 0];
     const target = S.live && !S.live.ending ? S.live : ensureSetup();
@@ -860,7 +1019,7 @@ const actions = {
       id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
-        playerId: s.playerId, leaderId: s.leaderId, color: s.color, vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
+        playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: perkVal(s.sm), hc: perkVal(s.hc), vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
         water: num(s.water), turns: s.turns, turnMs: tRead(s.turn),
       })),
     });
@@ -909,10 +1068,10 @@ const actions = {
     download(`arrakis-ledger-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S, null, 2), 'application/json');
   },
   exportCsv() {
-    const rows = [['date', 'duration_min', 'rounds', 'player', 'leader', 'winner', ...STAT_FIELDS.map(([f]) => f), 'turns', 'avg_turn_sec']];
+    const rows = [['date', 'duration_min', 'rounds', 'player', 'leader', 'winner', ...STAT_FIELDS.map(([f]) => f), 'swordmaster_round', 'high_council_round', 'turns', 'avg_turn_sec']];
     for (const g of S.games) g.seats.forEach((s, i) => rows.push([
       new Date(g.endedAt).toISOString(), Math.round(g.durationMs / 60000), g.rounds, pName(s.playerId), lFull(s.leaderId),
-      i === g.winner ? 1 : 0, ...STAT_FIELDS.map(([f]) => num(s[f])), s.turns || 0, s.turns ? Math.round(s.turnMs / s.turns / 1000) : '',
+      i === g.winner ? 1 : 0, ...STAT_FIELDS.map(([f]) => num(s[f])), perkVal(s.sm) ?? '', perkVal(s.hc) ?? '', s.turns || 0, s.turns ? Math.round(s.turnMs / s.turns / 1000) : '',
     ]));
     download('arrakis-ledger-games.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
   },
@@ -927,7 +1086,7 @@ const actions = {
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip']);
 document.addEventListener('click', async e => {
   if (S.live) unlockAudio();
   const t = e.target.closest('[data-tab],[data-act]');
@@ -939,6 +1098,7 @@ document.addEventListener('click', async e => {
   if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner for Contributor access.');
   if (cloud.status === 'connecting' && !READ_ONLY_OK.has(t.dataset.act)) return toast('Still connecting to the ledger…');
   await fn({ ...t.dataset });
+  if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause'].includes(t.dataset.act)) hubOpen = false;
   save();
   render();
 });
@@ -949,7 +1109,7 @@ document.addEventListener('input', e => {
   if (cloud.readOnly || t.closest('#modal')) return;
   if (t.dataset.scope === 'edit' && editing) {
     const f = t.dataset.field;
-    if (t.dataset.i != null) editing.seats[t.dataset.i][f] = num(t.value);
+    if (t.dataset.i != null) editing.seats[t.dataset.i][f] = (f === 'sm' || f === 'hc') ? perkVal(t.value.trim()) : num(t.value);
     else if (f === 'minutes') editing.durationMs = Math.max(0, num(t.value)) * 60000;
     else if (f === 'rounds') editing.rounds = Math.max(0, num(t.value));
     else if (f === 'notes') editing.notes = t.value;
@@ -960,7 +1120,7 @@ document.addEventListener('input', e => {
     if (t.dataset.i != null) {
       S.live.seats[t.dataset.i][f] = num(t.value);
       if (f === 'vp' || STAT_FIELDS.some(([k]) => k === f)) refreshWinnerHint();
-    } else S.live[f] = t.value;
+    } else S.live[f] = f === 'round' ? Math.max(0, num(t.value)) : t.value;
     save();
   } else if (t.dataset.edit) {
     const [kind, f] = t.dataset.edit.split('.');
@@ -995,6 +1155,12 @@ document.addEventListener('change', e => {
     return;
   }
   else if (kind === 'winner') { S.live.winnerOverride = +t.value; save(); return; }
+  else if (kind === 'leaderImg') {
+    const file = t.files[0], id = t.dataset.id;
+    t.value = '';
+    if (file) uploadLeaderImg(id, file);
+    return;
+  }
   else if (kind === 'import') {
     const file = t.files[0];
     if (!file) return;
@@ -1018,6 +1184,38 @@ document.addEventListener('change', e => {
   save();
   render();
 });
+
+/* ---------- leader pictures ---------- */
+async function shrinkImage(file, max, quality) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c;
+}
+async function uploadLeaderImg(id, file) {
+  const l = leader(id);
+  if (!l) return;
+  try {
+    if (cloud.status === 'cloud') {
+      let assets = null;
+      try { assets = await window.claude.use('assets'); } catch (_) { assets = null; }
+      if (!assets) return toast('Only the owner or an Editor can upload pictures.');
+      toast('Uploading…');
+      const canvas = await shrinkImage(file, 900, 0.85);
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+      const res = await assets.upload(blob, { type: 'image/jpeg' });
+      l.img = res.id;
+    } else {
+      const canvas = await shrinkImage(file, 420, 0.8);
+      l.img = canvas.toDataURL('image/jpeg', 0.8);
+    }
+    save(); render(); toast(`Picture added for ${lName(id)}.`);
+  } catch (e) {
+    toast(e?.code === 'too_large' ? 'That picture is too big.' : e?.code === 'quota_or_state' ? 'Picture storage is full.' : 'Could not add that picture.');
+  }
+}
 
 /* ---------- drag to reorder seats (pointer events: works with touch and mouse) ---------- */
 let drag = null;
@@ -1091,7 +1289,7 @@ let nudgeSeen = 0, nudgeAlerted = 0, nudgeTurnKey = '';
 function hideNudge() {
   const n = document.getElementById('nudge');
   if (n) n.hidden = true;
-  document.querySelectorAll('.seat.nudging').forEach(el => el.classList.remove('nudging'));
+  document.querySelectorAll('.nudging').forEach(el => el.classList.remove('nudging'));
 }
 function nudgeTick() {
   const L = S.live;
@@ -1104,7 +1302,7 @@ function nudgeTick() {
   if (!bar) return;
   // Visuals are re-applied every tick (a re-render rebuilds the page); sound only once per interval.
   bar.hidden = false;
-  document.querySelector(`.seat[data-i="${L.active}"]`)?.classList.add('nudging');
+  document.querySelector(`[data-seat="${L.active}"]`)?.classList.add('nudging');
   document.getElementById('nudge-msg').textContent = `Still ${pName(L.seats[L.active].playerId)}'s turn? ${clock(turnSegment(L))}`;
   if (lvl > nudgeAlerted) {
     nudgeAlerted = lvl;

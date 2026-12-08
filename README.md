@@ -18,11 +18,15 @@ It works offline after the first load.
 - **⏰ Turn nudge**: if one player holds the turn past a set time (default 90s, the digital game's limit; 1/1.5/2/3 min or off),
   their card glows and a "Still X's turn?" bar appears with a big Next button. The phone that started the game beeps and,
   on Android, vibrates. It repeats each interval until someone acts.
+- **🗡 Swordmaster / 🏛 High Council** toggles on each player's card. The round they were taken is logged.
+- **⛶ Table view**: turn the phone sideways (or tap the button) for a full-screen quadrant per player,
+  life-counter style, with the top row rotated to face the players across the table and each leader's picture behind them.
+  The centre hub has the clock, Next turn, ⚔️ table time and a menu.
 - **↻ New round** button: adds 1 to the round and hands the turn to the new first player (the marker passes one seat each round).
 - Keeps the screen awake during a game where the browser supports it.
 
 **End of game**
-- Final tally: VP, spice, solari and water.
+- Final tally: VP, spice, solari and water, the round the game ended in, and who held the Swordmaster and High Council.
 - The winner is picked automatically with Uprising tiebreakers (VP → spice → solari → water), and you can override it.
 - Notes field for the trash talk.
 - **Log a finished game** if you forgot to start the timer (enter the length by hand).
@@ -35,7 +39,7 @@ It works offline after the first load.
 
 **History & roster**
 - Full game log with every player's end-game stats. Edit any saved game (players, leaders, scores, winner, date, length, rounds, notes) or delete it.
-- Edit players and leaders. Leaders can have a table nickname (e.g. "Léa Seydoux" for Lady Margot Fenring).
+- Edit players and leaders, and upload a picture for each leader. Leaders can have a table nickname (e.g. "Léa Seydoux" for Lady Margot Fenring).
 - Legacy (pre-app) win counts are editable per player and per leader.
 - Export/import a JSON backup, and export games as CSV for spreadsheets.
 

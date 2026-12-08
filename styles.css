@@ -174,6 +174,66 @@ input[type=date] { background: var(--bg); border: 1px solid var(--line); border-
 .nudge-bar[hidden] { display: none; }
 .nudge-bar .btn.primary { background: #1a120b; color: var(--spice); }
 .nudge-bar .btn.ghost { border-color: #1a120b; color: #1a120b; padding: 10px 8px; font-size: 14px; }
-.seat.nudging { animation: nudge 0.9s ease-in-out infinite; }
+.nudging { animation: nudge 0.9s ease-in-out infinite; }
 @keyframes nudge { 50% { box-shadow: 0 0 0 4px var(--spice), 0 0 40px 4px var(--spice); } }
-@media (prefers-reduced-motion: reduce) { .seat.nudging { animation: none; box-shadow: 0 0 0 4px var(--spice); } }
+@media (prefers-reduced-motion: reduce) { .nudging { animation: none; box-shadow: 0 0 0 4px var(--spice); } }
+
+/* ---------- perks (Swordmaster / High Council) ---------- */
+.perks { display: flex; gap: 6px; margin-top: 6px; }
+.perk { flex: 1; min-width: 0; border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 6px 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
+.perk.on { background: var(--sand); color: #1a120b; border-color: var(--sand); font-weight: 700; opacity: 1; }
+.perk small { font-weight: 600; opacity: .75; }
+.perkrow { padding: 6px 0; border-top: 1px solid var(--line); }
+.perkrow .perks { margin-top: 0; flex: 0 0 210px; }
+.perkrow .pname::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+.nowrap { white-space: nowrap; }
+
+/* ---------- leader pictures ---------- */
+.seat .ava { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 2px solid var(--c); }
+.pic { width: 52px; height: 52px; border-radius: 10px; border: 1px dashed var(--line); display: grid; place-items: center; overflow: hidden; cursor: pointer; flex: none; font-size: 20px; }
+.pic img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- table view: landscape quadrants ---------- */
+body.quadmode { padding: 0; overflow: hidden; }
+body.quadmode header.top, body.quadmode .tabs { display: none; }
+body.quadmode main { padding: 0; max-width: none; }
+.quad { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr 1fr; gap: 6px; padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); background: #000; }
+.quad:has(> .qrow:only-of-type) { grid-template-rows: 1fr; }
+.qrow { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; min-height: 0; }
+.qcard { position: relative; overflow: hidden; border-radius: 16px; background: var(--card); border: 3px solid color-mix(in srgb, var(--c) 55%, transparent); min-height: 0; user-select: none; }
+.qcard.active { border-color: var(--c); box-shadow: 0 0 0 3px var(--c), inset 0 0 40px -10px var(--c); }
+.quad.flip .qtop .qinner, .quad.flip .qtop .qimg { transform: rotate(180deg); }
+.qimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.qshade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,6,3,.75) 0%, rgba(10,6,3,.25) 45%, rgba(10,6,3,.8) 100%); }
+.qcard:not(:has(.qimg)) .qshade { background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--c) 35%, transparent), transparent 70%); }
+.qinner { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 10px; }
+.qhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.qhead .who { font-weight: 800; font-size: clamp(16px, 3.2vh, 24px); line-height: 1.1; text-shadow: 0 1px 4px #000; }
+.qhead .ldr { font-size: 12px; color: var(--sand); opacity: .85; text-shadow: 0 1px 4px #000; }
+.qturn { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 4px #000; }
+.qturn .turnflag { color: var(--c); font-weight: 800; }
+.qvp { display: flex; align-items: center; justify-content: center; gap: clamp(10px, 4vw, 40px); }
+.qvp span { font-size: clamp(44px, 16vh, 110px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 2px 12px #000; min-width: 1.2em; text-align: center; }
+.qvp span.hit { color: var(--spice); }
+.qvp button { width: clamp(44px, 12vh, 64px); height: clamp(44px, 12vh, 64px); border-radius: 50%; border: 0; background: rgba(46,32,20,.85); font-size: 28px; font-weight: 700; }
+.qvp button.plus { background: var(--spice); color: #1a120b; }
+.qinner .perks { margin-top: 0; }
+.qinner .perk { background: rgba(26,18,11,.7); opacity: .85; }
+.qinner .perk.on { background: var(--sand); }
+
+.hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; display: grid; gap: 6px; justify-items: center; }
+.hubmain { display: flex; align-items: center; gap: 6px; background: rgba(20,13,8,.95); border: 1px solid var(--line); border-radius: 999px; padding: 5px 6px 5px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+.hubmain .clock { font-size: 22px; min-width: 64px; }
+.hround { font-size: 12px; color: var(--dim); font-weight: 700; }
+.hbtn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--line); font-size: 16px; padding: 0; }
+.hbtn.primary { background: var(--spice); color: #1a120b; font-weight: 800; }
+.hbtn.on { background: var(--sand); }
+.hubmenu { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: rgba(20,13,8,.97); border: 1px solid var(--line); border-radius: 14px; padding: 8px; width: min(360px, 90vw); box-shadow: 0 10px 30px rgba(0,0,0,.7); }
+.hubmenu .btn { padding: 9px 8px; font-size: 14px; }
+.hubmenu .small { grid-column: 1 / -1; text-align: center; }
+.quad .nudge-bar { top: auto; bottom: 50%; left: 50%; right: auto; width: min(460px, 80vw); transform: translate(-50%, -34px); margin: 0; }
+/* hub gets its own strip between the two rows so it never covers names */
+.quad { row-gap: 56px; }
+.quad .hub { top: calc(50% + (max(6px, env(safe-area-inset-top)) - max(6px, env(safe-area-inset-bottom))) / 2); }
+.quad .hubmenu { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+body.quadmode .toast { bottom: auto; top: 10px; }
