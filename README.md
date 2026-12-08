@@ -9,15 +9,16 @@ It works offline after the first load.
 ## Features
 
 **At the table**
-- Pick players, assign leaders (or 🎲 randomize), shuffle seat order. Seat 1 goes first.
+- Pick players, assign leaders (or 🎲 randomize), and drag ☰ (or shuffle) to set seat order. Seat 1 goes first.
 - Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
 - Per-player VP counters with big ± buttons, a round counter and a "hit 10 VP" alert.
 - Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.
+- **⚔️ Table time** for combat and discussion: the game clock keeps running, but no player is charged.
 - Keeps the screen awake during a game where the browser supports it.
 
 **End of game**
-- Final tally: VP, spice, solari, water and troops in garrison.
-- The winner is picked automatically with Uprising tiebreakers (VP → spice → solari → water → troops), and you can override it.
+- Final tally: VP, spice, solari and water.
+- The winner is picked automatically with Uprising tiebreakers (VP → spice → solari → water), and you can override it.
 - Notes field for the trash talk.
 - **Log a finished game** if you forgot to start the timer (enter the length by hand).
 
@@ -28,7 +29,7 @@ It works offline after the first load.
 - Hall of fame & shame: biggest stomp, closest finish, slowest/fastest thinker, most-picked leader.
 
 **History & roster**
-- Full game log with every player's end-game stats. Delete mistakes.
+- Full game log with every player's end-game stats. Edit any saved game (players, leaders, scores, winner, date, length, rounds, notes) or delete it.
 - Edit players and leaders. Leaders can have a table nickname (e.g. "Léa Seydoux" for Lady Margot Fenring).
 - Legacy (pre-app) win counts are editable per player and per leader.
 - Export/import a JSON backup, and export games as CSV for spreadsheets.

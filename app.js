@@ -5,7 +5,7 @@
 const KEY = 'arrakis-ledger.v1';
 const SEAT_COLORS = ['#c4452f', '#3f7fd1', '#5fa548', '#e0b52f', '#9b5cc9', '#d9d9d9'];
 const STAT_FIELDS = [
-  ['vp', 'VP'], ['spice', 'Spice'], ['solari', 'Solari'], ['water', 'Water'], ['troops', 'Troops'],
+  ['vp', 'VP'], ['spice', 'Spice'], ['solari', 'Solari'], ['water', 'Water'],
 ];
 
 // Uprising base-game leaders. Add expansion leaders in the Roster tab.
@@ -260,13 +260,29 @@ const tStart = t => { if (!t.since) t.since = now(); };
 
 function liveRunning() { return !!S.live?.clock.since; }
 
+// Whichever clock is ticking besides the game clock: the active player's, or table time
+// (combat, discussion, rules lookups) when nobody holds the turn.
+function curTimer(L) {
+  if (!L.table) L.table = { acc: 0, since: null };
+  return L.active != null ? L.seats[L.active].turn : L.table;
+}
+
 function setActive(i) {
   const L = S.live;
   if (L.active === i) return;
-  if (L.active != null) tStop(L.seats[L.active].turn);
+  tStop(curTimer(L));
   L.active = i;
   L.seats[i].turns++;
-  if (liveRunning()) tStart(L.seats[i].turn);
+  if (liveRunning()) tStart(curTimer(L));
+}
+
+function setTableTime() {
+  const L = S.live;
+  if (L.active == null) return;
+  tStop(curTimer(L));
+  L.lastActive = L.active;
+  L.active = null;
+  if (liveRunning()) tStart(curTimer(L));
 }
 
 /* ---------- wake lock (keep screen on during a game, like Lotus) ---------- */
@@ -327,16 +343,19 @@ function setupView() {
   </div>
 
   ${st.seats.length ? `
-  <h2>Seats &amp; leaders <span class="small muted">(seat 1 goes first)</span></h2>
+  <h2>Seats &amp; leaders <span class="small muted">(seat 1 goes first · drag ☰ to reorder)</span></h2>
   <div class="card">
+    <div id="seatlist">
     ${st.seats.map((s, i) => `
-      <div class="seat-setup" style="--c:${SEAT_COLORS[i]}">
+      <div class="seat-setup" style="--c:${SEAT_COLORS[i]}" data-i="${i}">
+        <button class="handle" data-drag aria-label="Drag to reorder">☰</button>
         <span class="dot"></span>
         <div class="row">
           <b style="min-width:64px">${esc(pName(s.playerId))}</b>
           <select class="grow" data-change="seatLeader" data-i="${i}">${leaderOpts(s.leaderId)}</select>
         </div>
       </div>`).join('')}
+    </div>
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-act="randLeaders">🎲 Random leaders</button>
       <button class="btn ghost" data-act="shuffleSeats">🔀 Shuffle seats</button>
@@ -383,14 +402,17 @@ function liveView() {
   </div>
   <div class="livebar">
     <button class="btn primary" data-act="next">Next turn ▶</button>
-    <button class="btn danger" data-act="end">End game</button>
+    <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime">⚔️ Table<span class="tt" id="table-time">0:00</span></button>
+    <button class="btn danger" data-act="end">End</button>
   </div>
-  <p class="small muted" style="text-align:center">Tap a card to give that player the turn. Turn time is tracked per player.</p>`;
+  <p class="small muted" style="text-align:center">${L.active == null
+    ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
+    : 'Tap a card to give that player the turn. Use ⚔️ Table for combat or discussion.'}</p>`;
 }
 
 /* ----- end of game ----- */
 function rankSeats(seats) {
-  // Uprising tiebreakers: VP, then spice, solari, water, garrisoned troops.
+  // Tiebreakers: VP, then spice, solari, water.
   return seats.map((s, i) => ({ s, i })).sort((a, b) => {
     for (const [f] of STAT_FIELDS) { const d = num(b.s[f]) - num(a.s[f]); if (d) return d; }
     return 0;
@@ -413,7 +435,7 @@ function endView() {
         ${STAT_FIELDS.map(([f]) => `<td><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-field="${f}" data-i="${i}"></td>`).join('')}
       </tr>`).join('')}
     </table>
-    <p class="small muted">Ties are broken by spice → solari → water → troops in garrison.</p>
+    <p class="small muted">Ties are broken by spice → solari → water.</p>
   </div>
 
   <div class="card">
@@ -538,7 +560,46 @@ function statsView() {
 }
 
 /* ----- history ----- */
+let editing = null; // working copy of a saved game being edited (this device only until saved)
+
+function editView() {
+  const g = editing;
+  const auto = rankSeats(g.seats)[0].i;
+  const d = new Date(g.endedAt);
+  const dateVal = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const opts = (list, cur, label) => list.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(label(x.id))}</option>`).join('');
+  return `
+  <h2>Edit game</h2>
+  <div class="card">
+    ${g.seats.map((s, i) => `
+    <div class="edit-seat" style="--c:${SEAT_COLORS[i % SEAT_COLORS.length]}">
+      <div class="row">
+        <select class="grow" data-change="editPlayer" data-i="${i}">${opts(S.players, s.playerId, pName)}</select>
+        <select class="grow" data-change="editLeader" data-i="${i}">${opts(S.leaders, s.leaderId, lFull)}</select>
+      </div>
+      <div class="stat-row">
+        ${STAT_FIELDS.map(([f, l]) => `<label><span>${l}</span><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-scope="edit" data-field="${f}" data-i="${i}"></label>`).join('')}
+      </div>
+    </div>`).join('')}
+  </div>
+  <div class="card">
+    <div class="row"><span class="grow">Winner</span>
+      <select data-change="editWinner">${g.seats.map((s, i) => `<option value="${i}" ${i === g.winner ? 'selected' : ''}>${esc(pName(s.playerId))}${i === auto ? ' (top score)' : ''}</option>`).join('')}</select>
+    </div>
+    <div class="row" style="margin-top:10px"><span class="grow">Date</span><input type="date" value="${dateVal}" data-change="editDate"></div>
+    <div class="row" style="margin-top:10px"><span class="grow">Game length (minutes)</span><input type="number" inputmode="numeric" min="0" style="width:90px" value="${Math.round(num(g.durationMs) / 60000)}" data-scope="edit" data-field="minutes"></div>
+    <div class="row" style="margin-top:10px"><span class="grow">Rounds</span><input type="number" inputmode="numeric" min="0" style="width:90px" value="${num(g.rounds)}" data-scope="edit" data-field="rounds"></div>
+  </div>
+  <div class="card">
+    <label class="small muted">Notes</label>
+    <textarea data-scope="edit" data-field="notes">${esc(g.notes || '')}</textarea>
+  </div>
+  <button class="btn primary big" data-act="saveEdit">Save changes</button>
+  <div class="row" style="margin-top:10px"><button class="btn ghost grow" data-act="cancelEdit">Cancel</button></div>`;
+}
+
 function historyView() {
+  if (editing) return editView();
   if (!S.games.length) return `<div class="empty"><div class="e">📜</div>No games logged yet. Go play.</div>`;
   return S.games.slice().reverse().map(g => {
     const w = g.seats[g.winner];
@@ -559,8 +620,12 @@ function historyView() {
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
           </tr>`).join('')}
         </table>
+        ${g.tableMs ? `<p class="small muted">⚔️ Table time (combat & discussion): ${clock(g.tableMs)}</p>` : ''}
         ${g.notes ? `<p>“${esc(g.notes)}”</p>` : ''}
-        <button class="btn ghost small" data-act="deleteGame" data-id="${esc(g.id)}">Delete game</button>
+        <div class="row">
+          <button class="btn ghost small" data-act="editGame" data-id="${esc(g.id)}">✏️ Edit</button>
+          <button class="btn ghost small" data-act="deleteGame" data-id="${esc(g.id)}">Delete game</button>
+        </div>
       </div>
     </details>`;
   }).join('');
@@ -636,7 +701,7 @@ function shuffle(a) {
 }
 
 function newSeat(s) {
-  return { playerId: s.playerId, leaderId: s.leaderId, vp: 0, spice: 0, solari: 0, water: 0, troops: 0, turns: 0, turn: { acc: 0, since: null } };
+  return { playerId: s.playerId, leaderId: s.leaderId, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
 }
 
 const actions = {
@@ -664,7 +729,7 @@ const actions = {
   'vpt+'() { const st = ensureSetup(); st.vpTarget++; },
   start() {
     const st = ensureSetup();
-    S.live = { startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, seats: st.seats.map(newSeat) };
+    S.live = { startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, seats: st.seats.map(newSeat) };
     setActive(0);
     keepAwake(true);
   },
@@ -676,19 +741,21 @@ const actions = {
     const L = S.live;
     if (liveRunning()) {
       tStop(L.clock);
-      if (L.active != null) tStop(L.seats[L.active].turn);
+      tStop(curTimer(L));
       keepAwake(false);
     } else {
       tStart(L.clock);
-      if (L.active != null) tStart(L.seats[L.active].turn);
+      tStart(curTimer(L));
       keepAwake(true);
     }
   },
   setActive({ i }) { setActive(+i); buzz(); },
+  tableTime() { setTableTime(); buzz(); },
   next() {
     const L = S.live;
     const n = L.seats.length;
-    const nxt = L.active == null ? 0 : (L.active + 1) % n;
+    const from = L.active ?? L.lastActive ?? -1;
+    const nxt = (from + 1) % n;
     setActive(nxt);
     buzz();
   },
@@ -703,7 +770,7 @@ const actions = {
   end() {
     const L = S.live;
     tStop(L.clock);
-    if (L.active != null) tStop(L.seats[L.active].turn);
+    tStop(curTimer(L));
     L.ending = true;
     keepAwake(false);
   },
@@ -712,7 +779,7 @@ const actions = {
     L.ending = false;
     L.winnerOverride = null;
     tStart(L.clock);
-    if (L.active != null) tStart(L.seats[L.active].turn);
+    tStart(curTimer(L));
     keepAwake(true);
   },
   async discard() {
@@ -725,11 +792,11 @@ const actions = {
     const winner = L.winnerOverride ?? rankSeats(L.seats)[0].i;
     const durationMs = L.manual ? num(L.manualMinutes) * 60000 : tRead(L.clock);
     S.games.push({
-      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, rounds: num(L.round), vpTarget: L.vpTarget,
+      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
         playerId: s.playerId, leaderId: s.leaderId, vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
-        water: num(s.water), troops: num(s.troops), turns: s.turns, turnMs: tRead(s.turn),
+        water: num(s.water), turns: s.turns, turnMs: tRead(s.turn),
       })),
     });
     storeGame(S.games[S.games.length - 1]);
@@ -738,6 +805,21 @@ const actions = {
     S.setup = { seats: S.setup?.seats || [], vpTarget: L.vpTarget };
     tab = 'stats';
     toast(`🏆 ${pName(w.playerId)} wins as ${lName(w.leaderId)}. The spice must flow.`);
+  },
+  editGame({ id }) {
+    const g = S.games.find(x => x.id === id);
+    if (g) { editing = clone(g); window.scrollTo(0, 0); }
+  },
+  cancelEdit() { editing = null; },
+  async saveEdit() {
+    const g = editing;
+    const dup = new Set();
+    for (const s of g.seats) { if (dup.has(s.playerId)) return toast('The same player is in two seats.'); dup.add(s.playerId); }
+    g.winner = Math.min(Math.max(0, num(g.winner)), g.seats.length - 1);
+    S.games = S.games.map(x => x.id === g.id ? g : x).sort((a, b) => num(a.endedAt) - num(b.endedAt));
+    editing = null;
+    await storeGame(g);
+    toast('Game updated.');
   },
   async deleteGame({ id }) {
     if (!await ask('Delete this game permanently?', { ok: 'Delete', danger: true })) return;
@@ -784,7 +866,7 @@ const READ_ONLY_OK = new Set(['export', 'exportCsv']);
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act]');
   if (!t || t.closest('#modal')) return;
-  if (t.dataset.tab) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.tab) { if (t.dataset.tab !== 'history') editing = null; tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const fn = actions[t.dataset.act];
   if (!fn || t.disabled) return;
   e.stopPropagation();
@@ -799,6 +881,14 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (cloud.readOnly || t.closest('#modal')) return;
+  if (t.dataset.scope === 'edit' && editing) {
+    const f = t.dataset.field;
+    if (t.dataset.i != null) editing.seats[t.dataset.i][f] = num(t.value);
+    else if (f === 'minutes') editing.durationMs = Math.max(0, num(t.value)) * 60000;
+    else if (f === 'rounds') editing.rounds = Math.max(0, num(t.value));
+    else if (f === 'notes') editing.notes = t.value;
+    return;
+  }
   if (t.dataset.field && S.live) {
     const f = t.dataset.field;
     if (t.dataset.i != null) {
@@ -828,6 +918,16 @@ document.addEventListener('change', e => {
   if (!kind) return;
   if (cloud.readOnly) { toast('View only.'); render(); return; }
   if (kind === 'seatLeader') { ensureSetup().seats[t.dataset.i].leaderId = t.value; }
+  else if (kind.startsWith('edit') && editing) {
+    if (kind === 'editPlayer') editing.seats[t.dataset.i].playerId = t.value;
+    else if (kind === 'editLeader') editing.seats[t.dataset.i].leaderId = t.value;
+    else if (kind === 'editWinner') editing.winner = +t.value;
+    else if (kind === 'editDate' && t.value) {
+      const [y, m, d] = t.value.split('-').map(Number), old = new Date(editing.endedAt);
+      editing.endedAt = new Date(y, m - 1, d, old.getHours(), old.getMinutes()).getTime();
+    }
+    return;
+  }
   else if (kind === 'winner') { S.live.winnerOverride = +t.value; save(); return; }
   else if (kind === 'import') {
     const file = t.files[0];
@@ -853,6 +953,39 @@ document.addEventListener('change', e => {
   render();
 });
 
+/* ---------- drag to reorder seats (pointer events: works with touch and mouse) ---------- */
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-drag]');
+  if (!h || cloud.readOnly) return;
+  e.preventDefault();
+  const row = h.closest('.seat-setup');
+  drag = { row, list: row.parentElement, moved: false };
+  row.classList.add('dragging');
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  e.preventDefault();
+  const { row, list } = drag;
+  const prev = row.previousElementSibling, next = row.nextElementSibling;
+  // Move the neighbour rather than the dragged row, so the row never leaves the document mid-drag.
+  if (prev) { const r = prev.getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { list.insertBefore(prev, row.nextSibling); drag.moved = true; buzz(8); return; } }
+  if (next) { const r = next.getBoundingClientRect(); if (e.clientY > r.top + r.height / 2) { list.insertBefore(next, row); drag.moved = true; buzz(8); } }
+}, { passive: false });
+const endDrag = () => {
+  if (!drag) return;
+  const { list, moved } = drag;
+  drag.row.classList.remove('dragging');
+  drag = null;
+  if (!moved || !S.setup) return;
+  const old = S.setup.seats;
+  S.setup.seats = [...list.querySelectorAll('.seat-setup')].map(r => old[+r.dataset.i]);
+  save();
+  render();
+};
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+
 /* ---------- clock tick ---------- */
 function tick() {
   if (!S.live || S.live.ending) return;
@@ -862,6 +995,8 @@ function tick() {
     const el = document.getElementById(`turn-${i}`);
     if (el) el.textContent = clock(tRead(s.turn));
   });
+  const tt = document.getElementById('table-time');
+  if (tt) tt.textContent = clock(tRead(S.live.table || { acc: 0, since: null }));
 }
 setInterval(tick, 500);
 
