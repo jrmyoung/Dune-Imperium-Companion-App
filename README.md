@@ -47,14 +47,22 @@ It works offline after the first load.
 
 Legacy wins count toward the win totals. They don't count toward win % or averages, because we don't know how many games were played back then.
 
-## Running it
+## Live version
+
+Hosted as a Claude artifact: https://claude.ai/artifact/6iWGHMvMG58svnZG79JchZ
+
+In that version, data lives in the artifact's shared database rather than on one phone. Everyone the owner shares it with
+sees the same games and stats, and can watch a game in progress update live. Sharing levels:
+**Contributor** can record games, **Viewer** can only look.
+
+## Running it yourself
 
 - **Locally:** open `index.html` in a browser, or run `python3 -m http.server` in this folder and go to `http://localhost:8000`.
 - **Hosted (recommended):** any static host works: GitHub Pages (Settings → Pages → deploy from branch, root), Netlify, Cloudflare Pages or Vercel.
   Open the URL on your phone, then use *Share → Add to Home Screen* (iOS) or *Install app* (Android).
 
-## Data & sharing
+## Data & sharing (self-hosted)
 
-Data lives in the browser's localStorage on **one device**. Pick one phone as the official scorekeeper,
+Self-hosted, data lives in the browser's localStorage on **one device**. Pick one phone as the official scorekeeper,
 and use **Roster → Export backup** now and then so nothing is lost if that phone dies.
 If everyone needs to see live stats on their own phone, the next step is a small shared backend (e.g. Supabase or Firebase).

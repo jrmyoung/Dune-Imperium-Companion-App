@@ -143,3 +143,12 @@ textarea { width: 100%; min-height: 60px; }
   .seats.n3 > .seat:last-child { grid-column: auto; }
   .kpis { grid-template-columns: repeat(4, 1fr); }
 }
+
+.banner { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 14px; color: var(--dim); margin-bottom: 10px; }
+.banner.warn { border-color: var(--blood); color: var(--sand); }
+.modal { position: fixed; inset: 0; background: rgba(10, 6, 3, .7); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 20; }
+.modal.show { display: flex; }
+.modal .sheet { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; width: min(380px, 100%); display: grid; gap: 14px; }
+.modal .sheet p { margin: 0; font-size: 17px; }
+.modal input { width: 100%; font-size: 16px; }
+:focus-visible { outline: 2px solid var(--spice); outline-offset: 2px; }

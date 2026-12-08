@@ -38,18 +38,184 @@ function seed() {
   return { players, leaders, games: [], live: null, setup: null };
 }
 
-function load() {
+/* ---------- storage ----------
+   Two modes:
+   - cloud: running as a claude.ai artifact. Data lives in the artifact's shared database,
+     so everyone with the link sees the same ledger (and can watch a live game).
+       ledger/roster  {players, leaders}
+       ledger/live    {live, setup, by}   the game in progress
+       games/<id>     one document per finished game
+   - local: self-hosted. Data lives in this browser's localStorage. */
+const RT = !!(window.claude && typeof window.claude.use === 'function');
+const DEVICE = uid();
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } },
+};
+const cloud = {
+  db: null, status: RT ? 'connecting' : 'local', readOnly: false, slow: false,
+  ready: { roster: false, live: false }, last: { roster: '', live: '' },
+  writing: {}, again: {}, timers: {},
+};
+const clone = o => JSON.parse(JSON.stringify(o ?? null));
+
+function loadLocal() {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
+    const s = JSON.parse(LS.get(KEY));
     if (s && Array.isArray(s.players)) return s;
   } catch (_) { /* fall through to seed */ }
   return seed();
 }
 
-let S = load();
+let S = RT ? { players: [], leaders: [], games: [], live: null, setup: null } : loadLocal();
 let tab = S.live ? 'play' : 'stats';
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
-save();
+
+const rosterBody = () => ({ players: S.players, leaders: S.leaders });
+const liveBody = () => ({ live: S.live, setup: S.setup, by: DEVICE });
+const liveSig = b => JSON.stringify({ live: b.live ?? null, setup: b.setup ?? null });
+
+function save() {
+  if (cloud.status === 'local') { LS.set(KEY, JSON.stringify(S)); return; }
+  if (cloud.status !== 'cloud' || cloud.readOnly) return;
+  if (cloud.ready.roster) queueWrite('roster', 'ledger/roster', rosterBody, 700);
+  if (cloud.ready.live) queueWrite('live', 'ledger/live', liveBody, 250);
+}
+
+// Coalesce bursts of taps into one write per pause, one write in flight per document.
+function queueWrite(key, path, bodyFn, delay) {
+  clearTimeout(cloud.timers[key]);
+  cloud.timers[key] = setTimeout(() => flush(key, path, bodyFn), delay);
+}
+async function flush(key, path, bodyFn) {
+  if (cloud.writing[key]) { cloud.again[key] = true; return; }
+  const body = clone(bodyFn());
+  const sig = key === 'live' ? liveSig(body) : JSON.stringify(body);
+  if (sig === cloud.last[key]) return;
+  cloud.writing[key] = true;
+  try { await cloud.db.doc(path).set(body); cloud.last[key] = sig; }
+  catch (e) { writeFailed(e); }
+  finally {
+    cloud.writing[key] = false;
+    if (cloud.again[key]) { cloud.again[key] = false; flush(key, path, bodyFn); }
+  }
+}
+function writeFailed(e) {
+  const code = e && e.code;
+  if (code === 'invalid_argument' || code === 'not_granted') {
+    if (!cloud.readOnly) { cloud.readOnly = true; render(); }
+    toast('View only. Ask the owner for Contributor access to record games.');
+  } else if (code === 'quota_exceeded') toast('The ledger is full. Delete some old games.');
+  else toast('Could not save. Check your connection and try again.');
+}
+async function storeGame(g) {
+  if (cloud.status !== 'cloud') return;
+  try { await cloud.db.doc('games/' + g.id).set(clone(g)); } catch (e) { writeFailed(e); }
+}
+async function dropGame(id) {
+  if (cloud.status !== 'cloud') return;
+  try { await cloud.db.doc('games/' + id).delete(); } catch (e) { writeFailed(e); }
+}
+
+// Re-render on remote changes, but never while someone is typing in a field.
+let dirty = false;
+function softRender() {
+  const a = document.activeElement;
+  if (a && a.matches && a.matches('#view input, #view textarea, #view select')) { dirty = true; return; }
+  render();
+}
+document.addEventListener('focusout', () => setTimeout(() => {
+  if (dirty && !document.activeElement?.matches?.('#view input, #view textarea, #view select')) { dirty = false; render(); }
+}, 0));
+
+const validLive = l => (l && Array.isArray(l.seats) && l.clock && typeof l.clock === 'object') ? l : null;
+
+async function connect() {
+  let db = null;
+  try { db = await window.claude.use('db'); } catch (_) { db = null; }
+  if (!db) {
+    cloud.status = 'local';
+    S = loadLocal();
+    render();
+    return;
+  }
+  cloud.db = db;
+  cloud.status = 'cloud';
+  try {
+    const u = await window.claude.use('user');
+    if (u && (await u.can('data.write')) === false) cloud.readOnly = true;
+  } catch (_) { /* refused writes will decide */ }
+  render();
+
+  const slowTimer = setTimeout(() => { if (!cloud.ready.roster) { cloud.slow = true; render(); } }, 10000);
+  const settled = () => { clearTimeout(slowTimer); if (cloud.slow) { cloud.slow = false; } };
+  const failed = () => { clearTimeout(slowTimer); cloud.slow = true; render(); };
+
+  db.doc('ledger/roster').onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { cloud.ready.roster = true; settled(); }
+    if (snap.metadata.hasPendingWrites) return;
+    const d = (snap.exists && snap.data()) || {};
+    const body = {
+      players: Array.isArray(d.players) ? clone(d.players) : [],
+      leaders: Array.isArray(d.leaders) ? clone(d.leaders) : [],
+    };
+    const sig = JSON.stringify(body);
+    if (sig === cloud.last.roster && S.players.length) { render(); return; }
+    cloud.last.roster = sig;
+    S.players = body.players; S.leaders = body.leaders;
+    softRender();
+  }, failed);
+
+  db.doc('ledger/live').onSnapshot(snap => {
+    if (!snap.metadata.fromCache) cloud.ready.live = true;
+    if (snap.metadata.hasPendingWrites) return;
+    const d = (snap.exists && snap.data()) || {};
+    if (d.by === DEVICE) return; // our own write coming back
+    const body = { live: validLive(clone(d.live)), setup: d.setup && Array.isArray(d.setup.seats) ? clone(d.setup) : null };
+    const sig = liveSig(body);
+    if (sig === cloud.last.live) return;
+    const wasLive = !!S.live;
+    cloud.last.live = sig;
+    S.live = body.live; S.setup = body.setup;
+    if (!wasLive && S.live && !S.live.ending) toast('A game is in progress.');
+    softRender();
+  }, failed);
+
+  db.collection('games').onSnapshot(qs => {
+    S.games = qs.docs
+      .map(d => ({ ...clone(d.data()), id: d.id }))
+      .filter(g => Array.isArray(g.seats) && g.seats.length)
+      .sort((a, b) => num(a.endedAt) - num(b.endedAt));
+    softRender();
+  }, failed);
+}
+
+/* ---------- in-page dialogs (the artifact frame blocks confirm/prompt) ---------- */
+function ask(msg, { ok = 'OK', danger = false, input = false, placeholder = '' } = {}) {
+  return new Promise(resolve => {
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">
+      <p>${esc(msg)}</p>
+      ${input ? `<input type="text" id="modal-in" placeholder="${esc(placeholder)}" autocomplete="off">` : ''}
+      <div class="row"><button class="btn ghost grow" data-m="no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'} grow" data-m="yes">${esc(ok)}</button></div>
+    </div>`;
+    m.classList.add('show');
+    const inp = m.querySelector('#modal-in');
+    const done = yes => {
+      m.classList.remove('show');
+      const val = input ? (yes ? inp.value.trim() : '') : yes;
+      m.innerHTML = '';
+      m.onclick = null;
+      resolve(val);
+    };
+    if (inp) { inp.focus(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }); }
+    else m.querySelector('[data-m=yes]').focus();
+    m.onclick = e => {
+      const b = e.target.closest('[data-m]');
+      if (b) done(b.dataset.m === 'yes');
+      else if (e.target === m) done(false);
+    };
+  });
+}
 
 const player = id => S.players.find(p => p.id === id);
 const leader = id => S.leaders.find(l => l.id === id);
@@ -122,12 +288,20 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const inTable = tab === 'play' && S.live && !S.live.ending;
   document.body.classList.toggle('live', !!inTable);
-  view().innerHTML =
+  view().innerHTML = banner() + (
     tab === 'play' ? (S.live ? (S.live.ending ? endView() : liveView()) : setupView())
     : tab === 'stats' ? statsView()
     : tab === 'history' ? historyView()
-    : rosterView();
+    : rosterView());
   tick();
+}
+
+function banner() {
+  if (cloud.status === 'connecting') return `<div class="banner">Connecting to the ledger…</div>`;
+  if (cloud.status === 'cloud' && cloud.slow) return `<div class="banner warn">Can't reach the shared ledger right now. What you see may be out of date.</div>`;
+  if (cloud.status === 'cloud' && cloud.readOnly) return `<div class="banner">👀 View only. You can watch games and browse stats.</div>`;
+  if (RT && cloud.status === 'local') return `<div class="banner warn">Not connected to the shared ledger. Anything recorded stays in this browser only.</div>`;
+  return '';
 }
 
 /* ----- setup ----- */
@@ -142,13 +316,13 @@ function setupView() {
   const usedLeaders = new Set(st.seats.map(s => s.leaderId).filter(Boolean));
   const leaderOpts = cur => `<option value="">Pick leader…</option>` + S.leaders
     .slice().sort((a, b) => lName(a.id).localeCompare(lName(b.id)))
-    .map(l => `<option value="${l.id}" ${l.id === cur ? 'selected' : ''} ${usedLeaders.has(l.id) && l.id !== cur ? 'disabled' : ''}>${esc(lFull(l.id))}</option>`).join('');
+    .map(l => `<option value="${esc(l.id)}" ${l.id === cur ? 'selected' : ''} ${usedLeaders.has(l.id) && l.id !== cur ? 'disabled' : ''}>${esc(lFull(l.id))}</option>`).join('');
 
   const ready = st.seats.length >= 1 && st.seats.every(s => s.leaderId);
   return `
   <h2>Who's playing?</h2>
   <div class="chips">
-    ${S.players.map(p => `<button class="chip ${chosen.has(p.id) ? 'on' : ''}" data-act="togglePlayer" data-id="${p.id}">${esc(p.name)}</button>`).join('')}
+    ${S.players.map(p => `<button class="chip ${chosen.has(p.id) ? 'on' : ''}" data-act="togglePlayer" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
     <button class="chip" data-act="addPlayerQuick">＋ New</button>
   </div>
 
@@ -258,7 +432,7 @@ function endView() {
       <span class="grow">Rounds</span>
       <input type="number" inputmode="numeric" min="0" style="width:90px" value="${L.round}" data-field="round">
     </div>` : `
-    <p class="muted small" style="margin:10px 0 0">⏱ ${clock(tRead(L.clock))} · ${L.round} rounds</p>`}
+    <p class="muted small" style="margin:10px 0 0">⏱ ${clock(tRead(L.clock))} · ${L.round} round${L.round == 1 ? "" : "s"}</p>`}
   </div>
 
   <div class="card">
@@ -373,7 +547,7 @@ function historyView() {
     <details class="game">
       <summary>
         <div class="row"><span class="ttl grow">🏆 ${esc(pName(w?.playerId))} <span class="muted">as ${esc(lName(w?.leaderId))}</span></span><span class="small muted">${dur(g.durationMs)}</span></div>
-        <div class="small muted">${dateStr(g.endedAt)} · ${g.seats.length} players · ${g.rounds} rounds · ${ranked.map(r => `${esc(pName(r.s.playerId))} ${num(r.s.vp)}`).join(' · ')}</div>
+        <div class="small muted">${dateStr(g.endedAt)} · ${g.seats.length} players · ${num(g.rounds)} round${num(g.rounds) === 1 ? "" : "s"} · ${ranked.map(r => `${esc(pName(r.s.playerId))} ${num(r.s.vp)}`).join(' · ')}</div>
       </summary>
       <div class="body scroll-x">
         <table class="score-table">
@@ -386,7 +560,7 @@ function historyView() {
           </tr>`).join('')}
         </table>
         ${g.notes ? `<p>“${esc(g.notes)}”</p>` : ''}
-        <button class="btn ghost small" data-act="deleteGame" data-id="${g.id}">Delete game</button>
+        <button class="btn ghost small" data-act="deleteGame" data-id="${esc(g.id)}">Delete game</button>
       </div>
     </details>`;
   }).join('');
@@ -400,9 +574,9 @@ function rosterView() {
     <div class="row small muted"><span class="grow">Name</span><span style="width:64px;text-align:center">Legacy wins</span><span style="width:36px"></span></div>
     ${S.players.map(p => `
     <div class="list-item">
-      <input type="text" value="${esc(p.name)}" data-edit="player.name" data-id="${p.id}">
-      <input type="number" min="0" inputmode="numeric" value="${p.legacyWins || 0}" data-edit="player.legacyWins" data-id="${p.id}">
-      <button class="mini" data-act="delPlayer" data-id="${p.id}" aria-label="remove">✕</button>
+      <input type="text" value="${esc(p.name)}" data-edit="player.name" data-id="${esc(p.id)}">
+      <input type="number" min="0" inputmode="numeric" value="${p.legacyWins || 0}" data-edit="player.legacyWins" data-id="${esc(p.id)}">
+      <button class="mini" data-act="delPlayer" data-id="${esc(p.id)}" aria-label="remove">✕</button>
     </div>`).join('')}
     <button class="btn ghost" style="margin-top:10px" data-act="addPlayer">＋ Add player</button>
   </div>
@@ -413,24 +587,24 @@ function rosterView() {
     ${S.leaders.map(l => `
     <div class="list-item">
       <div class="grow" style="display:grid;gap:4px">
-        <input type="text" value="${esc(l.name)}" data-edit="leader.name" data-id="${l.id}">
-        <input type="text" placeholder="nickname (optional)" value="${esc(l.nick)}" data-edit="leader.nick" data-id="${l.id}">
+        <input type="text" value="${esc(l.name)}" data-edit="leader.name" data-id="${esc(l.id)}">
+        <input type="text" placeholder="nickname (optional)" value="${esc(l.nick)}" data-edit="leader.nick" data-id="${esc(l.id)}">
       </div>
-      <input type="number" min="0" inputmode="numeric" value="${l.legacyWins || 0}" data-edit="leader.legacyWins" data-id="${l.id}">
-      <button class="mini" data-act="delLeader" data-id="${l.id}" aria-label="remove">✕</button>
+      <input type="number" min="0" inputmode="numeric" value="${l.legacyWins || 0}" data-edit="leader.legacyWins" data-id="${esc(l.id)}">
+      <button class="mini" data-act="delLeader" data-id="${esc(l.id)}" aria-label="remove">✕</button>
     </div>`).join('')}
     <button class="btn ghost" style="margin-top:10px" data-act="addLeader">＋ Add leader (e.g. expansions)</button>
   </div>
 
   <h2>Data</h2>
   <div class="card">
-    <p class="small muted" style="margin-top:0">Data is stored on this device only. Make one phone the official scorekeeper, or pass the backup file around.</p>
+    <p class="small muted" style="margin-top:0">${cloud.status === 'cloud' ? 'Shared ledger: everyone with access to this page sees the same games and stats.' : 'Data is stored in this browser only. Make one phone the official scorekeeper, or pass the backup file around.'}</p>
     <div class="row">
       <button class="btn" data-act="export">⬇ Export backup</button>
       <label class="btn">⬆ Import backup<input type="file" accept="application/json,.json" data-change="import" hidden></label>
       <button class="btn" data-act="exportCsv">⬇ Games as CSV</button>
     </div>
-    <div class="row" style="margin-top:14px"><button class="btn danger" data-act="reset">Reset everything</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn danger" data-act="reset">Delete all games</button></div>
   </div>`;
 }
 
@@ -440,7 +614,15 @@ function referenced(kind, id) {
   return S.games.some(g => g.seats.some(s => s[key] === id)) || !!S.live?.seats.some(s => s[key] === id);
 }
 
-function download(name, text, type) {
+async function download(name, text, type) {
+  if (RT) {
+    let d = null;
+    try { d = await window.claude.use('downloads'); } catch (_) { d = null; }
+    if (!d) return toast('Downloads are not available here.');
+    try { await d.save({ filename: name, data: text }); }
+    catch (e) { if (e?.code !== 'declined') toast('Could not save the file here.'); }
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
@@ -465,8 +647,8 @@ const actions = {
     else if (st.seats.length >= 6) return toast('Six seats max. Someone sits this one out.');
     else st.seats.push({ playerId: id, leaderId: '' });
   },
-  addPlayerQuick() {
-    const name = prompt('New player name?')?.trim();
+  async addPlayerQuick() {
+    const name = await ask('New player name?', { ok: 'Add', input: true, placeholder: 'e.g. Chani' });
     if (!name) return;
     const p = { id: uid(), name, legacyWins: 0 };
     S.players.push(p);
@@ -533,8 +715,8 @@ const actions = {
     if (L.active != null) tStart(L.seats[L.active].turn);
     keepAwake(true);
   },
-  discard() {
-    if (!confirm('Throw this game away? Nothing will be recorded.')) return;
+  async discard() {
+    if (!await ask('Throw this game away? Nothing will be recorded.', { ok: 'Discard', danger: true })) return;
     S.live = null;
     keepAwake(false);
   },
@@ -550,27 +732,29 @@ const actions = {
         water: num(s.water), troops: num(s.troops), turns: s.turns, turnMs: tRead(s.turn),
       })),
     });
+    storeGame(S.games[S.games.length - 1]);
     const w = L.seats[winner];
     S.live = null;
     S.setup = { seats: S.setup?.seats || [], vpTarget: L.vpTarget };
     tab = 'stats';
     toast(`🏆 ${pName(w.playerId)} wins as ${lName(w.leaderId)}. The spice must flow.`);
   },
-  deleteGame({ id }) {
-    if (!confirm('Delete this game permanently?')) return;
+  async deleteGame({ id }) {
+    if (!await ask('Delete this game permanently?', { ok: 'Delete', danger: true })) return;
     S.games = S.games.filter(g => g.id !== id);
+    await dropGame(id);
   },
   addPlayer() { S.players.push({ id: uid(), name: 'New player', legacyWins: 0 }); },
   addLeader() { S.leaders.push({ id: uid(), name: 'New leader', nick: '', legacyWins: 0 }); },
-  delPlayer({ id }) {
+  async delPlayer({ id }) {
     if (referenced('player', id)) return toast('This player has logged games. Rename them instead.');
-    if (!confirm(`Remove ${pName(id)}?`)) return;
+    if (!await ask(`Remove ${pName(id)} from the roster?`, { ok: 'Remove', danger: true })) return;
     S.players = S.players.filter(p => p.id !== id);
     if (S.setup) S.setup.seats = S.setup.seats.filter(s => s.playerId !== id);
   },
-  delLeader({ id }) {
+  async delLeader({ id }) {
     if (referenced('leader', id)) return toast('This leader has logged games. Rename it instead.');
-    if (!confirm(`Remove ${lFull(id)}?`)) return;
+    if (!await ask(`Remove ${lFull(id)}?`, { ok: 'Remove', danger: true })) return;
     S.leaders = S.leaders.filter(l => l.id !== id);
     if (S.setup) S.setup.seats.forEach(s => { if (s.leaderId === id) s.leaderId = ''; });
   },
@@ -585,23 +769,28 @@ const actions = {
     ]));
     download('arrakis-ledger-games.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
   },
-  reset() {
-    if (!confirm('Wipe ALL games and roster and go back to the starting legacy stats?')) return;
-    if (!confirm('Seriously. Export a backup first if you care. Wipe it?')) return;
-    S = seed();
+  async reset() {
+    if (!await ask('Delete ALL logged games? Players, leaders and legacy wins are kept.', { ok: 'Delete all games', danger: true })) return;
+    if (!await ask('Seriously. Export a backup first if you care. Delete them?', { ok: 'Yes, delete', danger: true })) return;
+    const ids = S.games.map(g => g.id);
+    S.games = []; S.live = null;
+    for (const id of ids) await dropGame(id);
     tab = 'stats';
   },
 };
 
 /* ---------- events ---------- */
-document.addEventListener('click', e => {
+const READ_ONLY_OK = new Set(['export', 'exportCsv']);
+document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act]');
-  if (!t) return;
+  if (!t || t.closest('#modal')) return;
   if (t.dataset.tab) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const fn = actions[t.dataset.act];
   if (!fn || t.disabled) return;
   e.stopPropagation();
-  fn(t.dataset);
+  if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner for Contributor access.');
+  if (cloud.status === 'connecting' && !READ_ONLY_OK.has(t.dataset.act)) return toast('Still connecting to the ledger…');
+  await fn({ ...t.dataset });
   save();
   render();
 });
@@ -609,6 +798,7 @@ document.addEventListener('click', e => {
 // Inputs that should NOT re-render on every keystroke (keeps focus while typing).
 document.addEventListener('input', e => {
   const t = e.target;
+  if (cloud.readOnly || t.closest('#modal')) return;
   if (t.dataset.field && S.live) {
     const f = t.dataset.field;
     if (t.dataset.i != null) {
@@ -636,16 +826,26 @@ document.addEventListener('change', e => {
   const t = e.target;
   const kind = t.dataset.change;
   if (!kind) return;
+  if (cloud.readOnly) { toast('View only.'); render(); return; }
   if (kind === 'seatLeader') { ensureSetup().seats[t.dataset.i].leaderId = t.value; }
   else if (kind === 'winner') { S.live.winnerOverride = +t.value; save(); return; }
   else if (kind === 'import') {
     const file = t.files[0];
     if (!file) return;
-    file.text().then(txt => {
+    t.value = '';
+    file.text().then(async txt => {
       const data = JSON.parse(txt);
-      if (!Array.isArray(data.players) || !Array.isArray(data.games)) throw new Error('bad file');
-      if (!confirm(`Replace everything on this device with the backup (${data.games.length} games)?`)) return;
-      S = data; save(); render(); toast('Backup imported.');
+      if (!Array.isArray(data.players) || !Array.isArray(data.leaders) || !Array.isArray(data.games)) throw new Error('bad file');
+      if (!await ask(`Replace the whole ledger with this backup (${data.games.length} games)?`, { ok: 'Replace', danger: true })) return;
+      const old = S.games.map(g => g.id);
+      S.players = data.players; S.leaders = data.leaders; S.games = data.games.filter(g => g && g.id && Array.isArray(g.seats));
+      save();
+      if (cloud.status === 'cloud') {
+        const keep = new Set(S.games.map(g => g.id));
+        for (const id of old) if (!keep.has(id)) await dropGame(id);
+        for (const g of S.games) await storeGame(g);
+      }
+      render(); toast('Backup imported.');
     }).catch(() => toast('That file is not an Arrakis Ledger backup.'));
     return;
   }
@@ -667,7 +867,8 @@ setInterval(tick, 500);
 
 if (S.live && liveRunning()) keepAwake(true);
 render();
+if (RT) connect();
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!RT && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
