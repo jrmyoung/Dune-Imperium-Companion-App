@@ -27,13 +27,11 @@ function seed() {
   // Wins carried over from before the app. Nicknames are the table's own names for leaders.
   const legacy = {
     "Muad'Dib": [3, ''], 'Shaddam Corrino IV': [3, 'Shaddam'], 'Lady Margot Fenring': [3, 'Léa Seydoux'],
-    'Feyd-Rautha Harkonnen': [2, 'Feyd'], 'Staban Tuek': [1, 'Staban'], 'Gurney Halleck': [1, 'Gurney'],
+    'Feyd-Rautha Harkonnen': [2, 'Feyd'], 'Staban Tuek': [1, 'Staban'], 'Gurney Halleck': [1, 'Gurney'], 'Lady Amber Metulli': [1, ''],
   };
   const leaders = BASE_LEADERS.map(name => ({
     id: uid(), name, nick: legacy[name]?.[1] || '', legacyWins: legacy[name]?.[0] || 0,
   }));
-  // Unknown which leader this is: rename it in the Roster tab.
-  leaders.push({ id: uid(), name: 'Black Girl (rename me)', nick: '', legacyWins: 1 });
 
   return { players, leaders, games: [], live: null, setup: null };
 }

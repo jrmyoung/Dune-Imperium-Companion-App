@@ -44,7 +44,7 @@ It works offline after the first load.
 | Basti | 2 | | Feyd-Rautha Harkonnen | 2 |
 | Shaun | 1 | | Staban Tuek | 1 |
 | Phil | 1 | | Gurney Halleck | 1 |
-| Alex | 0 😢 | | "Black Girl" (rename me) | 1 |
+| Alex | 0 😢 | | Lady Amber Metulli | 1 |
 
 Legacy wins count toward the win totals. They don't count toward win % or averages, because we don't know how many games were played back then.
 
