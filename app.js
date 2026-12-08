@@ -3,8 +3,9 @@
 'use strict';
 
 const KEY = 'arrakis-ledger.v1';
-const SEAT_COLORS = ['#c4452f', '#3f7fd1', '#5fa548', '#e0b52f', '#9b5cc9', '#d9d9d9'];
-const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'White'];
+// The four player colours in the Uprising box.
+const SEAT_COLORS = ['#c4452f', '#3f7fd1', '#5fa548', '#e0b52f'];
+const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
 // A seat's colour belongs to the player, not the seat position. Older data without one falls back to seat order.
 const colorIdx = (s, i) => Number.isInteger(s?.color) && SEAT_COLORS[s.color] ? s.color : i % SEAT_COLORS.length;
 const seatColor = (s, i) => SEAT_COLORS[colorIdx(s, i)];
@@ -728,7 +729,8 @@ function pickColor(playerId, seats) {
     const seat = S.games[k].seats.find(x => x.playerId === playerId);
     if (seat && Number.isInteger(seat.color)) { if (!used.has(seat.color)) return seat.color; break; }
   }
-  return SEAT_COLORS.findIndex((_, k) => !used.has(k));
+  const free = SEAT_COLORS.findIndex((_, k) => !used.has(k));
+  return free >= 0 ? free : seats.length % SEAT_COLORS.length;
 }
 
 function newSeat(s) {
@@ -749,7 +751,8 @@ const actions = {
     if (!seats) return;
     seats.forEach((x, k) => { x.color = colorIdx(x, k); });
     const me = seats[i], next = (me.color + 1) % SEAT_COLORS.length;
-    const other = seats.find(x => x !== me && x.color === next);
+    // With more seats than colours someone has to share, so only swap when there's room.
+    const other = seats.length <= SEAT_COLORS.length && seats.find(x => x !== me && x.color === next);
     if (other) other.color = me.color;
     me.color = next;
   },
