@@ -167,3 +167,12 @@ textarea { width: 100%; min-height: 60px; }
 .stat-row label { display: grid; gap: 2px; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; text-align: center; }
 .stat-row input { width: 100%; text-align: center; font-size: 16px; color: var(--sand); }
 input[type=date] { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px; color-scheme: dark; }
+
+.newround { width: 100%; margin-top: 10px; padding: 12px; }
+.nudge-bar { position: fixed; left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; z-index: 6; display: flex; gap: 8px; align-items: center; background: var(--spice); color: #1a120b; border-radius: var(--r); padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.nudge-bar[hidden] { display: none; }
+.nudge-bar .btn.primary { background: #1a120b; color: var(--spice); }
+.nudge-bar .btn.ghost { border-color: #1a120b; color: #1a120b; padding: 10px 8px; font-size: 14px; }
+.seat.nudging { animation: nudge 0.9s ease-in-out infinite; }
+@keyframes nudge { 50% { box-shadow: 0 0 0 4px var(--spice), 0 0 40px 4px var(--spice); } }
+@media (prefers-reduced-motion: reduce) { .seat.nudging { animation: none; box-shadow: 0 0 0 4px var(--spice); } }

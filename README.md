@@ -14,6 +14,10 @@ It works offline after the first load.
 - Per-player VP counters with big ± buttons, a round counter and a "hit 10 VP" alert.
 - Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.
 - **⚔️ Table time** for combat and discussion: the game clock keeps running, but no player is charged.
+- **⏰ Turn nudge**: if one player holds the turn past a set time (default 90s, the digital game's limit; 1/1.5/2/3 min or off),
+  their card glows and a "Still X's turn?" bar appears with a big Next button. The phone that started the game beeps and,
+  on Android, vibrates. It repeats each interval until someone acts.
+- **↻ New round** button: adds 1 to the round and hands the turn to the new first player (the marker passes one seat each round).
 - Keeps the screen awake during a game where the browser supports it.
 
 **End of game**

@@ -45,7 +45,11 @@ function seed() {
        games/<id>     one document per finished game
    - local: self-hosted. Data lives in this browser's localStorage. */
 const RT = !!(window.claude && typeof window.claude.use === 'function');
-const DEVICE = uid();
+const DEVICE = (() => {
+  try { let d = localStorage.getItem('arrakis-ledger.device'); if (!d) { d = uid(); localStorage.setItem('arrakis-ledger.device', d); } return d; }
+  catch (_) { return uid(); }
+})();
+const TAB = uid(); // per page load: lets a tab ignore its own writes echoing back, but still load them after a reload
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } },
@@ -69,7 +73,7 @@ let S = RT ? { players: [], leaders: [], games: [], live: null, setup: null } : 
 let tab = S.live ? 'play' : 'stats';
 
 const rosterBody = () => ({ players: S.players, leaders: S.leaders });
-const liveBody = () => ({ live: S.live, setup: S.setup, by: DEVICE });
+const liveBody = () => ({ live: S.live, setup: S.setup, by: TAB });
 const liveSig = b => JSON.stringify({ live: b.live ?? null, setup: b.setup ?? null });
 
 function save() {
@@ -167,7 +171,7 @@ async function connect() {
     if (!snap.metadata.fromCache) cloud.ready.live = true;
     if (snap.metadata.hasPendingWrites) return;
     const d = (snap.exists && snap.data()) || {};
-    if (d.by === DEVICE) return; // our own write coming back
+    if (d.by === TAB) return; // our own write coming back
     const body = { live: validLive(clone(d.live)), setup: d.setup && Array.isArray(d.setup.seats) ? clone(d.setup) : null };
     const sig = liveSig(body);
     if (sig === cloud.last.live) return;
@@ -271,6 +275,7 @@ function setActive(i) {
   tStop(curTimer(L));
   L.active = i;
   L.seats[i].turns++;
+  L.turnStartAcc = tRead(L.seats[i].turn);
   if (liveRunning()) tStart(curTimer(L));
 }
 
@@ -320,7 +325,8 @@ function banner() {
 
 /* ----- setup ----- */
 function ensureSetup() {
-  if (!S.setup) S.setup = { seats: [], vpTarget: 10 };
+  if (!S.setup) S.setup = { seats: [], vpTarget: 10, nudge: 90 };
+  if (S.setup.nudge === undefined) S.setup.nudge = 90;
   return S.setup;
 }
 
@@ -363,6 +369,10 @@ function setupView() {
     <span class="grow">Victory points to trigger the end</span>
     <button class="mini" data-act="vpt-">−</button><b style="min-width:28px;text-align:center">${st.vpTarget}</b><button class="mini" data-act="vpt+">+</button>
   </div>
+  <div class="row card">
+    <span class="grow">⏰ Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
+    <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
+  </div>
   <button class="btn primary big" data-act="start" ${ready ? '' : 'disabled'}>Start game ⏳</button>
   <p class="small muted" style="text-align:center">${ready ? '' : 'Every seat needs a leader.'}</p>
   <button class="btn ghost big" data-act="manual" ${ready ? '' : 'disabled'}>Log a finished game (no timer)</button>
@@ -398,11 +408,18 @@ function liveView() {
       </div>
     </div>`).join('')}
   </div>
+  <div class="nudge-bar" id="nudge" hidden>
+    <div class="grow"><b id="nudge-msg"></b><div class="small">Forgot to pass the turn?</div></div>
+    <button class="btn primary" data-act="next">Next ▶</button>
+    <button class="btn ghost" data-act="snooze">Still thinking</button>
+  </div>
   <div class="livebar">
     <button class="btn primary" data-act="next">Next turn ▶</button>
     <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime">⚔️ Table<span class="tt" id="table-time">0:00</span></button>
     <button class="btn danger" data-act="end">End</button>
   </div>
+  <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[L.round % L.seats.length].playerId))} goes first</button>
+  <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button></div>
   <p class="small muted" style="text-align:center">${L.active == null
     ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
     : 'Tap a card to give that player the turn. Use ⚔️ Table for combat or discussion.'}</p>`;
@@ -727,7 +744,8 @@ const actions = {
   'vpt+'() { const st = ensureSetup(); st.vpTarget++; },
   start() {
     const st = ensureSetup();
-    S.live = { startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, seats: st.seats.map(newSeat) };
+    S.live = { startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, nudge: st.nudge ?? 90, host: DEVICE, seats: st.seats.map(newSeat) };
+    unlockAudio();
     setActive(0);
     keepAwake(true);
   },
@@ -759,6 +777,26 @@ const actions = {
   },
   'round-'() { S.live.round = Math.max(1, S.live.round - 1); },
   'round+'() { S.live.round++; buzz(); },
+  newRound() {
+    // First-player marker passes one seat each round (seat 1 starts round 1).
+    const L = S.live;
+    L.round++;
+    const first = (L.round - 1) % L.seats.length;
+    tStop(curTimer(L));         // stop whoever was going
+    L.active = null;
+    L.lastActive = null;
+    setActive(first);
+    buzz(30);
+    toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} goes first`);
+  },
+  nudgeCycle() {
+    const opts = [60, 90, 120, 180, 0];
+    const target = S.live && !S.live.ending ? S.live : ensureSetup();
+    const cur = target.nudge ?? 90;
+    target.nudge = opts[(opts.indexOf(cur) + 1) % opts.length];
+    nudgeSeen = nudgeLevel(); hideNudge();
+  },
+  snooze() { nudgeSeen = nudgeLevel(); hideNudge(); },
   'vp-'({ i }) { const s = S.live.seats[i]; s.vp = Math.max(0, s.vp - 1); buzz(); },
   'vp+'({ i }) {
     const L = S.live, s = L.seats[i];
@@ -860,8 +898,9 @@ const actions = {
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze']);
 document.addEventListener('click', async e => {
+  if (S.live) unlockAudio();
   const t = e.target.closest('[data-tab],[data-act]');
   if (!t || t.closest('#modal')) return;
   if (t.dataset.tab) { if (t.dataset.tab !== 'history') editing = null; tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
@@ -984,6 +1023,66 @@ const endDrag = () => {
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 
+/* ---------- turn nudge ---------- */
+const nudgeLabel = n => n ? (n < 60 ? `${n}s` : n % 60 ? `${Math.floor(n / 60)}m ${n % 60}s` : `${n / 60} min`) : 'Off';
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (_) { audioCtx = null; }
+}
+function beep() {
+  try {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    [0, 0.18].forEach((t, k) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = k ? 660 : 880;
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t + 0.16);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.18);
+    });
+  } catch (_) { /* no sound: the flash still shows */ }
+}
+// How many full nudge intervals the current turn has run (0 = none yet).
+function turnSegment(L) {
+  if (L.active == null) return 0;
+  const t = L.seats[L.active].turn;
+  if (L.turnStartAcc == null) L.turnStartAcc = tRead(t);
+  return tRead(t) - L.turnStartAcc;
+}
+function nudgeLevel() {
+  const L = S.live;
+  if (!L || L.ending || !L.nudge || L.active == null || !liveRunning()) return 0;
+  return Math.floor(turnSegment(L) / (L.nudge * 1000));
+}
+let nudgeSeen = 0, nudgeAlerted = 0, nudgeTurnKey = '';
+function hideNudge() {
+  const n = document.getElementById('nudge');
+  if (n) n.hidden = true;
+  document.querySelectorAll('.seat.nudging').forEach(el => el.classList.remove('nudging'));
+}
+function nudgeTick() {
+  const L = S.live;
+  // Reset when the turn changes hands.
+  const key = L && L.active != null ? `${L.active}:${L.seats?.[L.active]?.turns}` : '';
+  if (key !== nudgeTurnKey) { nudgeTurnKey = key; nudgeSeen = 0; nudgeAlerted = 0; hideNudge(); }
+  const lvl = nudgeLevel();
+  if (!lvl || lvl <= nudgeSeen) { hideNudge(); return; }
+  const bar = document.getElementById('nudge');
+  if (!bar) return;
+  // Visuals are re-applied every tick (a re-render rebuilds the page); sound only once per interval.
+  bar.hidden = false;
+  document.querySelector(`.seat[data-i="${L.active}"]`)?.classList.add('nudging');
+  document.getElementById('nudge-msg').textContent = `Still ${pName(L.seats[L.active].playerId)}'s turn? ${clock(turnSegment(L))}`;
+  if (lvl > nudgeAlerted) {
+    nudgeAlerted = lvl;
+    if (L.host === DEVICE) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+  }
+}
+
 /* ---------- clock tick ---------- */
 function tick() {
   if (!S.live || S.live.ending) return;
@@ -995,6 +1094,7 @@ function tick() {
   });
   const tt = document.getElementById('table-time');
   if (tt) tt.textContent = clock(tRead(S.live.table || { acc: 0, since: null }));
+  nudgeTick();
 }
 setInterval(tick, 500);
 
