@@ -4,6 +4,10 @@
 
 const KEY = 'arrakis-ledger.v1';
 const SEAT_COLORS = ['#c4452f', '#3f7fd1', '#5fa548', '#e0b52f', '#9b5cc9', '#d9d9d9'];
+const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'White'];
+// A seat's colour belongs to the player, not the seat position. Older data without one falls back to seat order.
+const colorIdx = (s, i) => Number.isInteger(s?.color) && SEAT_COLORS[s.color] ? s.color : i % SEAT_COLORS.length;
+const seatColor = (s, i) => SEAT_COLORS[colorIdx(s, i)];
 const STAT_FIELDS = [
   ['vp', 'VP'], ['spice', 'Spice'], ['solari', 'Solari'], ['water', 'Water'],
 ];
@@ -327,6 +331,7 @@ function banner() {
 function ensureSetup() {
   if (!S.setup) S.setup = { seats: [], vpTarget: 10, nudge: 90 };
   if (S.setup.nudge === undefined) S.setup.nudge = 90;
+  S.setup.seats.forEach((x, k) => { if (!Number.isInteger(x.color)) x.color = colorIdx(x, k); });
   return S.setup;
 }
 
@@ -347,13 +352,13 @@ function setupView() {
   </div>
 
   ${st.seats.length ? `
-  <h2>Seats &amp; leaders <span class="small muted">(seat 1 goes first · drag ☰ to reorder)</span></h2>
+  <h2>Seats &amp; leaders <span class="small muted">(seat 1 goes first · drag ☰ to reorder · tap ● for colour)</span></h2>
   <div class="card">
     <div id="seatlist">
     ${st.seats.map((s, i) => `
-      <div class="seat-setup" style="--c:${SEAT_COLORS[i]}" data-i="${i}">
+      <div class="seat-setup" style="--c:${seatColor(s, i)}" data-i="${i}">
         <button class="handle" data-drag aria-label="Drag to reorder">☰</button>
-        <span class="dot"></span>
+        <button class="dot" data-act="cycleColor" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change" title="${COLOR_NAMES[colorIdx(s, i)]}"></button>
         <div class="row">
           <b style="min-width:64px">${esc(pName(s.playerId))}</b>
           <select class="grow" data-change="seatLeader" data-i="${i}">${leaderOpts(s.leaderId)}</select>
@@ -393,7 +398,7 @@ function liveView() {
   </div>
   <div class="seats n${L.seats.length}">
     ${L.seats.map((s, i) => `
-    <div class="seat ${L.active === i ? 'active' : ''}" style="--c:${SEAT_COLORS[i]}" data-act="setActive" data-i="${i}">
+    <div class="seat ${L.active === i ? 'active' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}">
       <div class="who">${esc(pName(s.playerId))}</div>
       <div class="ldr">${esc(lName(s.leaderId))}</div>
       <div class="vp">
@@ -445,7 +450,7 @@ function endView() {
     <table class="score-table">
       <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}</tr>
       ${L.seats.map((s, i) => `
-      <tr style="--c:${SEAT_COLORS[i]}">
+      <tr style="--c:${seatColor(s, i)}">
         <td><div class="pname">${esc(pName(s.playerId))}</div><div class="small muted">${esc(lName(s.leaderId))}</div></td>
         ${STAT_FIELDS.map(([f]) => `<td><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-field="${f}" data-i="${i}"></td>`).join('')}
       </tr>`).join('')}
@@ -587,8 +592,9 @@ function editView() {
   <h2>Edit game</h2>
   <div class="card">
     ${g.seats.map((s, i) => `
-    <div class="edit-seat" style="--c:${SEAT_COLORS[i % SEAT_COLORS.length]}">
+    <div class="edit-seat" style="--c:${seatColor(s, i)}">
       <div class="row">
+        <button class="dot" data-act="cycleColor" data-scope="edit" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change"></button>
         <select class="grow" data-change="editPlayer" data-i="${i}">${opts(S.players, s.playerId, pName)}</select>
         <select class="grow" data-change="editLeader" data-i="${i}">${opts(S.leaders, s.leaderId, lFull)}</select>
       </div>
@@ -629,7 +635,7 @@ function historyView() {
         <table class="score-table">
           <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>⏱/turn</th></tr>
           ${ranked.map(({ s, i }) => `
-          <tr style="--c:${SEAT_COLORS[i]}">
+          <tr style="--c:${seatColor(s, i)}">
             <td><div class="pname">${esc(pName(s.playerId))}${i === g.winner ? ' 🏆' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}</div></td>
             ${STAT_FIELDS.map(([f]) => `<td>${num(s[f])}</td>`).join('')}
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
@@ -715,8 +721,18 @@ function shuffle(a) {
   return a;
 }
 
+// A player's colour from their most recent game if it's free, else the first free one.
+function pickColor(playerId, seats) {
+  const used = new Set(seats.map((x, k) => colorIdx(x, k)));
+  for (let k = S.games.length - 1; k >= 0; k--) {
+    const seat = S.games[k].seats.find(x => x.playerId === playerId);
+    if (seat && Number.isInteger(seat.color)) { if (!used.has(seat.color)) return seat.color; break; }
+  }
+  return SEAT_COLORS.findIndex((_, k) => !used.has(k));
+}
+
 function newSeat(s) {
-  return { playerId: s.playerId, leaderId: s.leaderId, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
+  return { playerId: s.playerId, leaderId: s.leaderId, color: s.color, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
 }
 
 const actions = {
@@ -725,7 +741,17 @@ const actions = {
     const i = st.seats.findIndex(s => s.playerId === id);
     if (i >= 0) st.seats.splice(i, 1);
     else if (st.seats.length >= 6) return toast('Six seats max. Someone sits this one out.');
-    else st.seats.push({ playerId: id, leaderId: '' });
+    else st.seats.push({ playerId: id, leaderId: '', color: pickColor(id, st.seats) });
+  },
+  cycleColor({ i, scope }) {
+    // Next colour; if another seat already has it, the two swap.
+    const seats = scope === 'edit' ? editing?.seats : ensureSetup().seats;
+    if (!seats) return;
+    seats.forEach((x, k) => { x.color = colorIdx(x, k); });
+    const me = seats[i], next = (me.color + 1) % SEAT_COLORS.length;
+    const other = seats.find(x => x !== me && x.color === next);
+    if (other) other.color = me.color;
+    me.color = next;
   },
   async addPlayerQuick() {
     const name = await ask('New player name?', { ok: 'Add', input: true, placeholder: 'e.g. Chani' });
@@ -831,7 +857,7 @@ const actions = {
       id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
-        playerId: s.playerId, leaderId: s.leaderId, vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
+        playerId: s.playerId, leaderId: s.leaderId, color: s.color, vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
         water: num(s.water), turns: s.turns, turnMs: tRead(s.turn),
       })),
     });

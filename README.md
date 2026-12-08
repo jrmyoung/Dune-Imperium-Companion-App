@@ -10,6 +10,7 @@ It works offline after the first load.
 
 **At the table**
 - Pick players, assign leaders (or 🎲 randomize), and drag ☰ (or shuffle) to set seat order. Seat 1 goes first.
+- Tap a player's ● to change their colour (it swaps with whoever had it). Colours stay with players, not seat positions, and each player gets their last colour back by default.
 - Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
 - Per-player VP counters with big ± buttons, a round counter and a "hit 10 VP" alert.
 - Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.

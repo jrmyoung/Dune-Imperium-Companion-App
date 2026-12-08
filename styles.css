@@ -53,9 +53,10 @@ textarea { width: 100%; min-height: 60px; }
 .chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 8px 14px; }
 .chip.on { background: var(--spice); border-color: var(--spice); color: #1a120b; font-weight: 700; }
 
-.seat-setup { display: grid; grid-template-columns: 36px 14px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.seat-setup { display: grid; grid-template-columns: 36px 28px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .seat-setup:last-child { border-bottom: 0; }
-.seat-setup .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.dot { width: 28px; height: 28px; border-radius: 50%; background: var(--c); border: 2px solid rgba(255,255,255,.25); padding: 0; cursor: pointer; flex: none; position: relative; }
+.dot::after { content: ""; position: absolute; inset: -8px; } /* bigger tap target */
 .seat-setup select { width: 100%; }
 
 /* ---------- Live table ---------- */
