@@ -916,7 +916,9 @@ function perkStats() {
 function statsView() {
   const st = computeStats();
   const n = S.games.length;
-  const rs = S.games.filter(g => num(g.rounds) > 0);
+  // Only games where the round was really tracked (saved after the round checklist
+  // existed, or fixed by hand in Edit). Older games often forgot to advance it.
+  const rs = S.games.filter(g => g.roundsTracked && num(g.rounds) > 0);
   const players = st.P.map(x => ({ ...x, total: x.wins + (x.p.legacyWins || 0) }))
     .sort((a, b) => b.total - a.total || b.wins - a.wins || a.p.name.localeCompare(b.p.name));
   const leaders = st.L.map(x => ({ ...x, total: x.wins + (x.l.legacyWins || 0) }))
@@ -942,7 +944,7 @@ function statsView() {
     <div class="kpi"><div class="v">${dur(st.totalMs)}</div><div class="l">Time on Arrakis</div></div>
     <div class="kpi"><div class="v">${n ? dur(st.totalMs / n) : '—'}</div><div class="l">Avg game</div></div>
     <div class="kpi"><div class="v">${players.reduce((a, x) => a + x.total, 0)}</div><div class="l">Wins all-time</div></div>
-    <div class="kpi"><div class="v">${rs.length ? (rs.reduce((a, g) => a + num(g.rounds), 0) / rs.length).toFixed(1) : '—'}</div><div class="l">Avg final round</div></div>
+    <div class="kpi"><div class="v">${rs.length ? (rs.reduce((a, g) => a + num(g.rounds), 0) / rs.length).toFixed(1) : '—'}</div><div class="l">Avg final round${rs.length ? ` · ${rs.length} game${rs.length === 1 ? '' : 's'}` : ' · from next game'}</div></div>
     <div class="kpi"><div class="v">${rs.length ? clock(rs.reduce((a, g) => a + g.durationMs, 0) / rs.reduce((a, g) => a + num(g.rounds), 0)) : '—'}</div><div class="l">Avg round length</div></div>
   </div>
   ${perkStats()}
@@ -1324,7 +1326,7 @@ const actions = {
     const winner = L.winnerOverride ?? rankSeats(L.seats)[0].i;
     const durationMs = L.manual ? num(L.manualMinutes) * 60000 : tRead(L.clock);
     S.games.push({
-      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), vpTarget: L.vpTarget,
+      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), roundsTracked: true, vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
         playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: perkVal(s.sm), hc: perkVal(s.hc), vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
@@ -1421,7 +1423,7 @@ document.addEventListener('input', e => {
     const f = t.dataset.field;
     if (t.dataset.i != null) editing.seats[t.dataset.i][f] = (f === 'sm' || f === 'hc') ? perkVal(t.value.trim()) : num(t.value);
     else if (f === 'minutes') editing.durationMs = Math.max(0, num(t.value)) * 60000;
-    else if (f === 'rounds') editing.rounds = Math.max(0, num(t.value));
+    else if (f === 'rounds') { editing.rounds = Math.max(0, num(t.value)); editing.roundsTracked = true; }
     else if (f === 'notes') editing.notes = t.value;
     return;
   }
