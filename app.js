@@ -37,7 +37,11 @@ const BASE_LEADERS = [
 
 /* ---------- state ---------- */
 const uid = () => Math.random().toString(36).slice(2, 10);
-const now = () => Date.now();
+// Shared clock: every phone times against the server's clock, not its own,
+// so a turn started on one phone and ended on another isn't off by the
+// difference between the two phones' clocks.
+let clockOffset = 0;
+const now = () => Date.now() + clockOffset;
 
 function seed() {
   const players = [
@@ -261,6 +265,29 @@ document.addEventListener('focusout', () => setTimeout(() => {
 
 const validLive = l => (l && Array.isArray(l.seats) && l.clock && typeof l.clock === 'object') ? l : null;
 
+// The lease call answers with the server's expiry time; expiry - ttl is the
+// server's "now". Best of a few samples (shortest round trip) wins.
+async function syncClock(db) {
+  const TTL = 1000;
+  let best = null;
+  for (let k = 0; k < 4; k++) {
+    try {
+      const t0 = Date.now();
+      const r = await db.doc('sync/clock').acquire({ holder: TAB, ttlMs: TTL });
+      const t1 = Date.now();
+      if (r && r.acquired && r.expiresAt) {
+        const server = Date.parse(r.expiresAt) - TTL;
+        const precise = /\.\d/.test(r.expiresAt);
+        if (Number.isFinite(server) && (!best || t1 - t0 < best.rtt)) best = { rtt: t1 - t0, off: server - (t0 + t1) / 2, precise };
+      }
+    } catch (_) { return; } // view-only or unsupported: keep the phone's own clock
+    await new Promise(res => setTimeout(res, 1200)); // let the 1 s lease lapse
+  }
+  if (!best || best.rtt > 3000) return;
+  // Only trust whole-second timestamps for big errors.
+  if (Math.abs(best.off) > (best.precise ? 250 : 2000)) { clockOffset = Math.round(best.off); render(); }
+}
+
 async function connect() {
   let db = null;
   try { db = await window.claude.use('db'); } catch (_) { db = null; }
@@ -272,6 +299,7 @@ async function connect() {
   }
   cloud.db = db;
   cloud.status = 'cloud';
+  syncClock(db);
   try {
     const u = await window.claude.use('user');
     if (u && (await u.can('data.write')) === false) cloud.readOnly = true;
