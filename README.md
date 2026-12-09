@@ -16,7 +16,7 @@ It works offline after the first load.
 - Pick players, assign leaders (or 🎲 randomize), and drag ☰ (or shuffle) to set seat order. Seat 1 goes first.
 - Tap a player's ● to change their colour (it swaps with whoever had it). Colours stay with players, not seat positions, and each player gets their last colour back by default.
 - Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
-- Round counter: + runs the end-of-round checklist and advances; − only corrects a mistake. VP is not tracked mid-game (the board does that); enter it at the end.
+- Round counter: + runs the end-of-round checklist, advances, and starts the new round on table time (Next turn hands it to the new first player); − only corrects a mistake. VP is not tracked mid-game (the board does that); enter it at the end.
 - Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.
 - **⚔️ Table time** for combat and discussion: the game clock keeps running, but no player is charged.
 - **⏰ Turn nudge**: if one player holds the turn past a set time (default 90s, the digital game's limit; 1/1.5/2/3 min or off),

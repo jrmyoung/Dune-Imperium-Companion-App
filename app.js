@@ -1154,12 +1154,14 @@ const actions = {
     const L = S.live;
     L.round++;
     const first = (L.round - 1) % L.seats.length;
+    // Start the round on the table clock (reveal conflict, draw, chat).
+    // "Next turn" then hands it to the new first player.
     tStop(curTimer(L));         // stop whoever was going
     L.active = null;
-    L.lastActive = null;
-    setActive(first);
+    L.lastActive = (first - 1 + L.seats.length) % L.seats.length;
+    if (liveRunning()) tStart(curTimer(L));
     buzz(30);
-    toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} goes first`);
+    toast(`Round ${L.round} · table time. Next turn → ${pName(L.seats[first].playerId)}`);
   },
   roundCheckToggle() {
     const target = S.live && !S.live.ending ? S.live : ensureSetup();
