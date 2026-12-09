@@ -471,6 +471,13 @@ function firstSeat(L) { return (Math.max(1, num(L.round)) - 1) % L.seats.length;
 const FP_IMG = 'icons/first-player.webp';
 const fpBadge = (cls) => `<img class="${cls}" src="${FP_IMG}" alt="First player" title="First player">`;
 
+// Rotate seats so seat k comes first, keeping clockwise order (and colours).
+function rotateSeats(seats, k) {
+  seats.forEach((x, i) => { if (!Number.isInteger(x.color)) x.color = colorIdx(x, i); });
+  return [...seats.slice(k), ...seats.slice(0, k)];
+}
+const ORD = ['1st', '2nd', '3rd', '4th'];
+
 function curTimer(L) {
   if (!L.table) L.table = { acc: 0, since: null };
   return L.active != null ? L.seats[L.active].turn : L.table;
@@ -641,7 +648,7 @@ function setupView() {
   </div>
 
   ${st.seats.length ? `
-  <h2>Seats &amp; leaders <span class="small muted">(seat 1 goes first · drag ☰ to reorder · tap ● for colour)</span></h2>
+  <h2>Turn order &amp; leaders <span class="small muted">(tap the token to pick the first player · drag ☰ to reorder · tap ● for colour)</span></h2>
   <div class="card">
     <div id="seatlist">
     ${st.seats.map((s, i) => `
@@ -652,6 +659,9 @@ function setupView() {
           <b style="min-width:64px">${esc(pName(s.playerId))}</b>
           <select class="grow" data-change="seatLeader" data-i="${i}">${leaderOpts(s.leaderId)}</select>
         </div>
+        <button class="fpbtn ${i === 0 ? 'on' : ''}" data-act="makeFirst" data-i="${i}" aria-label="${i === 0 ? 'First player' : `Make ${esc(pName(s.playerId))} first player`}" title="${i === 0 ? 'First player' : 'Make first player'}">
+          <img src="${FP_IMG}" alt=""><span>${ORD[i] || ''}</span>
+        </button>
       </div>`).join('')}
     </div>
     <div class="row" style="margin-top:12px">
@@ -913,6 +923,33 @@ function perkStats() {
   </div>`;
 }
 
+function orderStats() {
+  // Only games saved with a known first player (from now on, or fixed in Edit).
+  const games = S.games.filter(g => g.orderTracked && g.seats.length > 1);
+  if (!games.length) return `
+  <h2>Turn order</h2>
+  <div class="card small muted">Win rate by turn order (first player, 2nd, 3rd, 4th) starts with your next saved game.</div>`;
+  const maxN = Math.max(...games.map(g => g.seats.length));
+  const rows = Array.from({ length: maxN }, (_, k) => {
+    let plays = 0, wins = 0, vp = 0, fair = 0;
+    for (const g of games) if (g.seats.length > k) {
+      plays++; vp += num(g.seats[k].vp); fair += 1 / g.seats.length;
+      if (num(g.winner) === k) wins++;
+    }
+    const ico = k === 0 ? `<img class="hfp" src="${FP_IMG}" alt="">` : '';
+    return `<tr><td class="nm">${ico}${ORD[k]}${k === 0 ? ' <span class="small muted">first player</span>' : ''}</td><td>${plays}</td><td>${wins}</td><td>${pct(wins, plays)}</td><td class="muted">${pct(fair, plays)}</td><td>${plays ? (vp / plays).toFixed(1) : '—'}</td></tr>`;
+  }).join('');
+  return `
+  <h2>Turn order <span class="small muted">(${games.length} game${games.length === 1 ? '' : 's'})</span></h2>
+  <div class="card scroll-x">
+    <table class="board">
+      <tr><th>Went</th><th>Games</th><th>Wins</th><th>Win%</th><th>Fair share</th><th>Avg VP</th></tr>
+      ${rows}
+    </table>
+    <p class="small muted" style="margin:8px 0 0">Fair share is the win rate you'd expect if turn order didn't matter (25% at 4 players, 33% at 3).</p>
+  </div>`;
+}
+
 function statsView() {
   const st = computeStats();
   const n = S.games.length;
@@ -948,6 +985,7 @@ function statsView() {
     <div class="kpi"><div class="v">${rs.length ? clock(rs.reduce((a, g) => a + g.durationMs, 0) / rs.reduce((a, g) => a + num(g.rounds), 0)) : '—'}</div><div class="l">Avg round length</div></div>
   </div>
   ${perkStats()}
+  ${orderStats()}
 
   <h2>Players</h2>
   <div class="card scroll-x">
@@ -995,11 +1033,13 @@ function editView() {
   const opts = (list, cur, label) => list.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(label(x.id))}</option>`).join('');
   return `
   <h2>Edit game</h2>
+  ${g.orderTracked ? '' : '<p class="small muted">Turn order wasn\'t recorded for this game. Tap the token next to whoever went first to add it to the turn-order stats.</p>'}
   <div class="card">
     ${g.seats.map((s, i) => `
     <div class="edit-seat" style="--c:${seatColor(s, i)}">
       <div class="row">
         <button class="dot" data-act="cycleColor" data-scope="edit" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change"></button>
+        <button class="fpbtn ${i === 0 && g.orderTracked ? 'on' : ''}" data-act="editFirst" data-i="${i}" title="${i === 0 && g.orderTracked ? 'First player' : 'Make first player'}"><img src="${FP_IMG}" alt=""><span>${g.orderTracked ? ORD[i] : '?'}</span></button>
         <select class="grow" data-change="editPlayer" data-i="${i}">${opts(S.players, s.playerId, pName)}</select>
         <select class="grow" data-change="editLeader" data-i="${i}">${opts(S.leaders, s.leaderId, lFull)}</select>
       </div>
@@ -1042,7 +1082,7 @@ function historyView() {
           <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>Perks</th><th>⏱/turn</th></tr>
           ${ranked.map(({ s, i }) => `
           <tr style="--c:${seatColor(s, i)}">
-            <td><div class="pname">${esc(pName(s.playerId))}${i === g.winner ? ' 🏆' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}</div></td>
+            <td><div class="pname">${g.orderTracked && i === 0 ? `<img class="hfp" src="${FP_IMG}" alt="First player" title="First player">` : ''}${esc(pName(s.playerId))}${i === g.winner ? ' 🏆' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}${g.orderTracked ? ` · ${ORD[i]}` : ''}</div></td>
             ${STAT_FIELDS.map(([f]) => `<td>${num(s[f])}</td>`).join('')}
             <td class="nowrap">${PERKS.map(([k, ico]) => perkVal(s[k]) !== null ? `${ico}${perkVal(s[k])}` : '').filter(Boolean).join(' ') || '—'}</td>
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
@@ -1182,6 +1222,18 @@ const actions = {
     const st = ensureSetup();
     const pool = shuffle(S.leaders.map(l => l.id));
     st.seats.forEach((s, i) => { s.leaderId = pool[i] || ''; });
+  },
+  makeFirst({ i }) {
+    const st = ensureSetup(); i = +i;
+    if (!i) return;
+    st.seats = rotateSeats(st.seats, i);
+    toast(`${pName(st.seats[0].playerId)} has the first-player marker`);
+  },
+  editFirst({ i }) {
+    if (!editing) return;
+    i = +i; const n = editing.seats.length;
+    if (i) { editing.seats = rotateSeats(editing.seats, i); editing.winner = (num(editing.winner) - i + n) % n; }
+    editing.orderTracked = true;
   },
   shuffleSeats() { shuffle(ensureSetup().seats); toast(`${pName(S.setup.seats[0]?.playerId)} goes first`); },
   start() {
@@ -1326,7 +1378,7 @@ const actions = {
     const winner = L.winnerOverride ?? rankSeats(L.seats)[0].i;
     const durationMs = L.manual ? num(L.manualMinutes) * 60000 : tRead(L.clock);
     S.games.push({
-      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), roundsTracked: true, vpTarget: L.vpTarget,
+      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), roundsTracked: true, orderTracked: true, vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
         playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: perkVal(s.sm), hc: perkVal(s.hc), vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
