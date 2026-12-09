@@ -237,3 +237,13 @@ body.quadmode main { padding: 0; max-width: none; }
 .quad .hub { top: calc(50% + (max(6px, env(safe-area-inset-top)) - max(6px, env(safe-area-inset-bottom))) / 2); }
 .quad .hubmenu { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
 body.quadmode .toast { bottom: auto; top: 10px; }
+
+/* ---------- lobby: games in progress ---------- */
+.gcard { display: grid; gap: 10px; }
+.gplayers { display: flex; flex-wrap: wrap; gap: 6px; }
+.gp { border-left: 4px solid var(--c); background: var(--bg); border-radius: 8px; padding: 4px 8px; font-size: 14px; }
+.gp b { color: var(--spice); margin-left: 4px; }
+.gp.on { box-shadow: 0 0 0 1px var(--c); }
+.warnline { color: var(--sand); background: color-mix(in srgb, var(--blood) 35%, transparent); border-radius: 8px; padding: 4px 8px; }
+.chip.busy { opacity: .45; }
+.chip small { font-size: 11px; }

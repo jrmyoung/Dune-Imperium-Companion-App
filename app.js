@@ -60,8 +60,9 @@ function seed() {
    - cloud: running as a claude.ai artifact. Data lives in the artifact's shared database,
      so everyone with the link sees the same ledger (and can watch a live game).
        ledger/roster  {players, leaders}
-       ledger/live    {live, setup, by}   the game in progress
+       live/<id>      {live, by, at}      one document per game in progress (several tables can play at once)
        games/<id>     one document per finished game
+     The setup screen (who's playing, leaders, seat order) belongs to each phone, so two tables can set up at once.
    - local: self-hosted. Data lives in this browser's localStorage. */
 const RT = !!(window.claude && typeof window.claude.use === 'function');
 const DEVICE = (() => {
@@ -75,45 +76,93 @@ const LS = {
 };
 const cloud = {
   db: null, status: RT ? 'connecting' : 'local', readOnly: false, slow: false,
-  ready: { roster: false, live: false }, last: { roster: '', live: '' },
-  writing: {}, again: {}, timers: {},
+  ready: { roster: false, live: false }, last: { roster: '' },
+  writing: {}, again: {}, timers: {}, pending: new Set(),
+  dropped: new Set(), // games this phone ended: never write them again
+  fresh: new Set(),   // games this phone just started and hasn't written yet
+  at: {},             // last write time per game, to spot abandoned ones
 };
+const GAME_KEY = 'arrakis-ledger.game', SETUP_KEY = 'arrakis-ledger.setup';
 const clone = o => JSON.parse(JSON.stringify(o ?? null));
+
+function loadSetup(fallback) {
+  try { const st = JSON.parse(LS.get(SETUP_KEY)); if (st && Array.isArray(st.seats)) return st; } catch (_) { /* none */ }
+  return fallback && Array.isArray(fallback.seats) ? fallback : null;
+}
 
 function loadLocal() {
   try {
     const s = JSON.parse(LS.get(KEY));
-    if (s && Array.isArray(s.players)) return s;
+    if (s && Array.isArray(s.players)) {
+      if (!s.lives || typeof s.lives !== 'object') s.lives = {};
+      // Older saves held one game in progress in `live`.
+      if (s.live && !Object.keys(s.lives).length) { const id = uid(); s.lives[id] = s.live; LS.set(GAME_KEY, id); }
+      s.setup = loadSetup(s.setup);
+      delete s.live;
+      return s;
+    }
   } catch (_) { /* fall through to seed */ }
-  return seed();
+  const s = seed();
+  s.lives = {}; s.setup = loadSetup(null);
+  return s;
 }
 
-let S = RT ? { players: [], leaders: [], games: [], live: null, setup: null } : loadLocal();
+let S = RT ? { players: [], leaders: [], games: [], lives: {}, live: null, setup: loadSetup(null) } : loadLocal();
+// Which game in progress this phone is running or watching. S.live always points at S.lives[myGame].
+let myGame = LS.get(GAME_KEY) || null;
+function syncLive() { S.live = (myGame && S.lives[myGame]) || null; }
+function setMyGame(id) { myGame = id || null; LS.set(GAME_KEY, myGame || ''); syncLive(); }
+syncLive();
 let tab = S.live ? 'play' : 'stats';
 
+function openGame(obj) {
+  const id = uid();
+  S.lives[id] = obj;
+  cloud.fresh.add('live:' + id);
+  setMyGame(id);
+}
+// End a game in progress (saved or discarded), here and for everyone.
+async function dropLive(id) {
+  if (!id) return;
+  const key = 'live:' + id;
+  clearTimeout(cloud.timers[key]); cloud.pending.delete(key); cloud.dropped.add(key);
+  delete S.lives[id];
+  if (myGame === id) setMyGame(null);
+  if (cloud.status !== 'cloud') return;
+  while (cloud.writing[key]) await new Promise(r => setTimeout(r, 100));
+  try { await cloud.db.doc('live/' + id).delete(); } catch (e) { writeFailed(e); }
+}
+
 const rosterBody = () => ({ players: S.players, leaders: S.leaders });
-const liveBody = () => ({ live: S.live, setup: S.setup, by: TAB });
-const liveSig = b => JSON.stringify({ live: b.live ?? null, setup: b.setup ?? null });
 
 function save() {
-  if (cloud.status === 'local') { LS.set(KEY, JSON.stringify(S)); return; }
+  LS.set(SETUP_KEY, JSON.stringify(S.setup ?? null));
+  if (cloud.status === 'local') { LS.set(KEY, JSON.stringify({ ...S, live: undefined, setup: undefined })); return; }
   if (cloud.status !== 'cloud' || cloud.readOnly) return;
   if (cloud.ready.roster) queueWrite('roster', 'ledger/roster', rosterBody, 700);
-  if (cloud.ready.live) queueWrite('live', 'ledger/live', liveBody, 250);
+  // Only the game this phone is on: other tables' games are theirs to write.
+  if (cloud.ready.live && myGame && S.lives[myGame]) {
+    const id = myGame, obj = S.lives[id];
+    queueWrite('live:' + id, 'live/' + id, () => ({ live: obj, by: TAB, at: now() }), 250);
+  }
 }
 
 // Coalesce bursts of taps into one write per pause, one write in flight per document.
 function queueWrite(key, path, bodyFn, delay) {
   clearTimeout(cloud.timers[key]);
+  cloud.pending.add(key);
   cloud.timers[key] = setTimeout(() => flush(key, path, bodyFn), delay);
 }
 async function flush(key, path, bodyFn) {
+  if (cloud.dropped.has(key)) { cloud.pending.delete(key); return; }
   if (cloud.writing[key]) { cloud.again[key] = true; return; }
+  cloud.pending.delete(key);
   const body = clone(bodyFn());
-  const sig = key === 'live' ? liveSig(body) : JSON.stringify(body);
+  const isLive = key.startsWith('live:');
+  const sig = JSON.stringify(isLive ? body.live : body);
   if (sig === cloud.last[key]) return;
   cloud.writing[key] = true;
-  try { await cloud.db.doc(path).set(body); cloud.last[key] = sig; }
+  try { await cloud.db.doc(path).set(body); cloud.last[key] = sig; cloud.fresh.delete(key); }
   catch (e) { writeFailed(e); }
   finally {
     cloud.writing[key] = false;
@@ -186,18 +235,28 @@ async function connect() {
     softRender();
   }, failed);
 
-  db.doc('ledger/live').onSnapshot(snap => {
-    if (!snap.metadata.fromCache) cloud.ready.live = true;
-    if (snap.metadata.hasPendingWrites) return;
-    const d = (snap.exists && snap.data()) || {};
-    if (d.by === TAB) return; // our own write coming back
-    const body = { live: validLive(clone(d.live)), setup: d.setup && Array.isArray(d.setup.seats) ? clone(d.setup) : null };
-    const sig = liveSig(body);
-    if (sig === cloud.last.live) return;
-    const wasLive = !!S.live;
-    cloud.last.live = sig;
-    S.live = body.live; S.setup = body.setup;
-    if (!wasLive && S.live && !S.live.ending) toast('A game is in progress.');
+  db.collection('live').onSnapshot(qs => {
+    if (!qs.metadata.fromCache) cloud.ready.live = true;
+    const next = {};
+    for (const d of qs.docs) {
+      const key = 'live:' + d.id;
+      if (cloud.dropped.has(key)) continue;
+      const data = d.data() || {};
+      cloud.at[d.id] = num(data.at);
+      const mine = S.lives[d.id];
+      // Keep our own copy while we have edits on the way, or when this is our own write echoing back.
+      if (mine && (d.metadata?.hasPendingWrites || cloud.pending.has(key) || cloud.writing[key] || data.by === TAB)) { next[d.id] = mine; continue; }
+      const l = validLive(clone(data.live));
+      if (!l) continue;
+      next[d.id] = l;
+      cloud.last[key] = JSON.stringify(l);
+    }
+    // Games this phone just started may not be in the store yet.
+    for (const [id, obj] of Object.entries(S.lives)) if (!next[id] && cloud.fresh.has('live:' + id)) next[id] = obj;
+    const hadMine = !!(myGame && S.lives[myGame]);
+    S.lives = next;
+    syncLive();
+    if (hadMine && !S.live && qs.metadata.fromCache === false) { toast('That game was finished on another phone.'); setMyGame(null); keepAwake(false); }
     softRender();
   }, failed);
 
@@ -339,7 +398,7 @@ function render() {
   document.body.classList.toggle('live', !!inTable);
   document.body.classList.toggle('quadmode', quad);
   view().innerHTML = (quad ? '' : banner()) + (
-    tab === 'play' ? (S.live ? (S.live.ending ? endView() : quad ? quadView() : liveView()) : setupView())
+    tab === 'play' ? (S.live ? (S.live.ending ? endView() : quad ? quadView() : liveView()) : lobbyView())
     : tab === 'stats' ? statsView()
     : tab === 'history' ? historyView()
     : rosterView());
@@ -354,6 +413,40 @@ function banner() {
   return '';
 }
 
+/* ----- lobby: games in progress + set up a new one ----- */
+const busyPlayers = () => {
+  const busy = new Map();
+  Object.values(S.lives).forEach((L, k) => L.seats.forEach(x => busy.set(x.playerId, k + 1)));
+  return busy;
+};
+const liveIds = () => Object.keys(S.lives).sort((a, b) => num(S.lives[a].startedAt) - num(S.lives[b].startedAt));
+
+function lobbyView() {
+  const ids = liveIds();
+  if (!ids.length) return setupView();
+  return `
+  <h2>Games in progress</h2>
+  ${ids.map((id, k) => {
+    const L = S.lives[id];
+    const idle = cloud.at[id] ? now() - cloud.at[id] : 0;
+    return `
+    <div class="card gcard">
+      <div class="row">
+        <b class="grow">Table ${k + 1}</b>
+        <span class="small muted">${L.ending ? 'Finishing up · ' : L.manual ? 'Logging · ' : `R${num(L.round)} · `}<span id="gclock-${esc(id)}">${clock(tRead(L.clock))}</span>${L.clock?.since ? '' : ' ⏸'}</span>
+      </div>
+      <div class="gplayers">${L.seats.map((x, i) => `<span class="gp ${L.active === i ? 'on' : ''}" style="--c:${seatColor(x, i)}">${esc(pName(x.playerId))} <b>${num(x.vp)}</b></span>`).join('')}</div>
+      ${idle > 864e5 ? `<div class="small warnline">No activity for ${Math.floor(idle / 36e5)}h. Probably abandoned.</div>` : ''}
+      <div class="row">
+        <button class="btn primary grow" data-act="joinGame" data-id="${esc(id)}">${cloud.readOnly ? '👀 Watch' : 'Open'}</button>
+        <button class="btn ghost" data-act="discardGame" data-id="${esc(id)}">Discard</button>
+      </div>
+    </div>`;
+  }).join('')}
+  <h2>Start another table</h2>
+  ${setupView()}`;
+}
+
 /* ----- setup ----- */
 function ensureSetup() {
   if (!S.setup) S.setup = { seats: [], vpTarget: 10, nudge: 90 };
@@ -365,6 +458,7 @@ function ensureSetup() {
 function setupView() {
   const st = ensureSetup();
   const chosen = new Set(st.seats.map(s => s.playerId));
+  const busy = busyPlayers();
   const usedLeaders = new Set(st.seats.map(s => s.leaderId).filter(Boolean));
   const leaderOpts = cur => `<option value="">Pick leader…</option>` + S.leaders
     .slice().sort((a, b) => lName(a.id).localeCompare(lName(b.id)))
@@ -374,7 +468,10 @@ function setupView() {
   return `
   <h2>Who's playing?</h2>
   <div class="chips">
-    ${S.players.map(p => `<button class="chip ${chosen.has(p.id) ? 'on' : ''}" data-act="togglePlayer" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
+    ${S.players.map(p => {
+      const t = busy.get(p.id);
+      return `<button class="chip ${chosen.has(p.id) ? 'on' : ''} ${t && !chosen.has(p.id) ? 'busy' : ''}" data-act="togglePlayer" data-id="${esc(p.id)}">${esc(p.name)}${t && !chosen.has(p.id) ? ` <small>· table ${t}</small>` : ''}</button>`;
+    }).join('')}
     <button class="chip" data-act="addPlayerQuick">＋ New</button>
   </div>
 
@@ -453,6 +550,7 @@ function liveView() {
     <button class="btn danger" data-act="end">End</button>
   </div>
   <button class="btn ghost newround" data-act="quadOn">⛶ Table view (landscape quadrants)</button>
+  <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[L.round % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button></div>
   <p class="small muted" style="text-align:center">${L.active == null
@@ -519,6 +617,7 @@ function quadView() {
         <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
         <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Top row faces players' : 'All upright'}</button>
         <button class="btn" data-act="quadOff">▭ Exit table view</button>
+        <button class="btn" data-act="leaveGame">⇄ All games</button>
         <button class="btn danger" data-act="end">End game</button>
       </div>` : ''}
     </div>
@@ -591,6 +690,7 @@ function endView() {
   <button class="btn primary big" data-act="saveGame">Save game 🏆</button>
   <div class="row" style="margin-top:10px">
     ${L.manual ? '' : '<button class="btn ghost grow" data-act="backToTable">← Back to table</button>'}
+    <button class="btn ghost grow" data-act="leaveGame">⇄ All games</button>
     <button class="btn ghost grow" data-act="discard">Discard</button>
   </div>`;
 }
@@ -883,6 +983,7 @@ const actions = {
     const st = ensureSetup();
     const i = st.seats.findIndex(s => s.playerId === id);
     if (i >= 0) st.seats.splice(i, 1);
+    else if (busyPlayers().has(id)) return toast(`${pName(id)} is already playing at table ${busyPlayers().get(id)}.`);
     else if (st.seats.length >= 6) return toast('Six seats max. Someone sits this one out.');
     else st.seats.push({ playerId: id, leaderId: '', color: pickColor(id, st.seats) });
   },
@@ -914,14 +1015,20 @@ const actions = {
   'vpt+'() { const st = ensureSetup(); st.vpTarget++; },
   start() {
     const st = ensureSetup();
-    S.live = { startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, nudge: st.nudge ?? 90, host: DEVICE, seats: st.seats.map(newSeat) };
+    const clash = st.seats.find(x => busyPlayers().has(x.playerId));
+    if (clash) return toast(`${pName(clash.playerId)} is already playing at table ${busyPlayers().get(clash.playerId)}.`);
+    openGame({ startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, nudge: st.nudge ?? 90, host: DEVICE, seats: st.seats.map(newSeat) });
     unlockAudio();
     setActive(0);
     keepAwake(true);
+    S.setup = { ...st, seats: [] }; // this phone's setup is free for another table
   },
   manual() {
     const st = ensureSetup();
-    S.live = { manual: true, ending: true, startedAt: now(), vpTarget: st.vpTarget, round: 0, active: null, clock: { acc: 0, since: null }, seats: st.seats.map(newSeat) };
+    const clash = st.seats.find(x => busyPlayers().has(x.playerId));
+    if (clash) return toast(`${pName(clash.playerId)} is already playing at table ${busyPlayers().get(clash.playerId)}.`);
+    openGame({ manual: true, ending: true, startedAt: now(), vpTarget: st.vpTarget, round: 0, active: null, clock: { acc: 0, since: null }, seats: st.seats.map(newSeat) });
+    S.setup = { ...st, seats: [] };
   },
   pause() {
     const L = S.live;
@@ -958,6 +1065,20 @@ const actions = {
     setActive(first);
     buzz(30);
     toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} goes first`);
+  },
+  joinGame({ id }) {
+    if (!S.lives[id]) return;
+    setMyGame(id); tab = 'play'; hubOpen = false;
+    if (liveRunning()) keepAwake(true);
+    window.scrollTo(0, 0);
+  },
+  leaveGame() { setMyGame(null); hubOpen = false; keepAwake(false); if (quadPref === 'on') quadPref = 'auto'; },
+  async discardGame({ id }) {
+    const L = S.lives[id];
+    if (!L) return;
+    const who = L.seats.map(x => pName(x.playerId)).join(', ');
+    if (!await ask(`Discard the game in progress with ${who}? Nothing will be recorded.`, { ok: 'Discard', danger: true })) return;
+    await dropLive(id);
   },
   perk({ k, i }) {
     const L = S.live, s = L?.seats[i];
@@ -1008,10 +1129,10 @@ const actions = {
   },
   async discard() {
     if (!await ask('Throw this game away? Nothing will be recorded.', { ok: 'Discard', danger: true })) return;
-    S.live = null;
+    await dropLive(myGame);
     keepAwake(false);
   },
-  saveGame() {
+  async saveGame() {
     const L = S.live;
     const winner = L.winnerOverride ?? rankSeats(L.seats)[0].i;
     const durationMs = L.manual ? num(L.manualMinutes) * 60000 : tRead(L.clock);
@@ -1025,8 +1146,9 @@ const actions = {
     });
     storeGame(S.games[S.games.length - 1]);
     const w = L.seats[winner];
-    S.live = null;
-    S.setup = { seats: S.setup?.seats || [], vpTarget: L.vpTarget };
+    await dropLive(myGame);
+    // Same table, same seats for a rematch (leaders cleared).
+    S.setup = { ...ensureSetup(), vpTarget: L.vpTarget, seats: L.seats.map(x => ({ playerId: x.playerId, leaderId: '', color: x.color })) };
     tab = 'stats';
     toast(`🏆 ${pName(w.playerId)} wins as ${lName(w.leaderId)}. The spice must flow.`);
   },
@@ -1079,14 +1201,14 @@ const actions = {
     if (!await ask('Delete ALL logged games? Players, leaders and legacy wins are kept.', { ok: 'Delete all games', danger: true })) return;
     if (!await ask('Seriously. Export a backup first if you care. Delete them?', { ok: 'Yes, delete', danger: true })) return;
     const ids = S.games.map(g => g.id);
-    S.games = []; S.live = null;
+    S.games = [];
     for (const id of ids) await dropGame(id);
     tab = 'stats';
   },
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame']);
 document.addEventListener('click', async e => {
   if (S.live) unlockAudio();
   const t = e.target.closest('[data-tab],[data-act]');
@@ -1312,7 +1434,14 @@ function nudgeTick() {
 
 /* ---------- clock tick ---------- */
 function tick() {
-  if (!S.live || S.live.ending) return;
+  if (!S.live) {
+    for (const [id, L] of Object.entries(S.lives)) {
+      const el = document.getElementById('gclock-' + id);
+      if (el) el.textContent = clock(tRead(L.clock));
+    }
+    return;
+  }
+  if (S.live.ending) return;
   const c = document.getElementById('clock');
   if (c) c.textContent = clock(tRead(S.live.clock));
   S.live.seats.forEach((s, i) => {
