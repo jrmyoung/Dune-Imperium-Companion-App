@@ -531,7 +531,7 @@ function lobbyView() {
         <b class="grow">Table ${k + 1}</b>
         <span class="small muted">${L.ending ? 'Finishing up · ' : L.manual ? 'Logging · ' : `R${num(L.round)} · `}<span id="gclock-${esc(id)}">${clock(tRead(L.clock))}</span>${L.clock?.since ? '' : ' ⏸'}</span>
       </div>
-      <div class="gplayers">${L.seats.map((x, i) => `<span class="gp ${L.active === i ? 'on' : ''}" style="--c:${seatColor(x, i)}">${esc(pName(x.playerId))} <b>${num(x.vp)}</b></span>`).join('')}</div>
+      <div class="gplayers">${L.seats.map((x, i) => `<span class="gp ${L.active === i ? 'on' : ''}" style="--c:${seatColor(x, i)}">${esc(pName(x.playerId))}</span>`).join('')}</div>
       ${idle > 864e5 ? `<div class="small warnline">No activity for ${Math.floor(idle / 36e5)}h. Probably abandoned.</div>` : ''}
       <div class="row">
         <button class="btn primary grow" data-act="joinGame" data-id="${esc(id)}">${cloud.readOnly ? '👀 Watch' : 'Open'}</button>
@@ -592,10 +592,6 @@ function setupView() {
     </div>
   </div>
   <div class="row card">
-    <span class="grow">Victory points to trigger the end</span>
-    <button class="mini" data-act="vpt-">−</button><b style="min-width:28px;text-align:center">${st.vpTarget}</b><button class="mini" data-act="vpt+">+</button>
-  </div>
-  <div class="row card">
     <span class="grow">⏰ Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
     <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
   </div>
@@ -616,7 +612,7 @@ function liveView() {
   <div class="clockbar">
     <div class="round">
       <span class="lbl">Round</span>
-      <div class="ctl"><button class="mini" data-act="round-">−</button><b>${L.round}</b><button class="mini" data-act="round+">+</button></div>
+      <div class="ctl"><button class="mini" data-act="round-" aria-label="Undo a round (correction)" title="Correct the round number">−</button><b>${L.round}</b><button class="mini" data-act="newRound" aria-label="New round">+</button></div>
     </div>
     <div class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</div>
     <div class="pausebox"><button class="btn ${liveRunning() ? '' : 'primary'}" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button></div>
@@ -627,17 +623,9 @@ function liveView() {
       ${leaderImg(s.leaderId) ? `<img class="limg ava" src="${esc(leaderImg(s.leaderId))}" alt="">` : ''}
       <div class="who">${esc(pName(s.playerId))}</div>
       <div class="ldr">${esc(lName(s.leaderId))}</div>
-      <div class="vp">
-        <button data-act="vp-" data-i="${i}" aria-label="minus">−</button>
-        <span class="${s.vp >= L.vpTarget ? 'hit' : ''}">${s.vp}</span>
-        <button class="plus" data-act="vp+" data-i="${i}" aria-label="plus">+</button>
-      </div>
-      <div class="vpl">victory points</div>
+      <div class="tbig"><span id="turn-${i}">0:00</span></div>
+      <div class="vpl">${L.active === i ? '<span class="turnflag">● THEIR TURN</span>' : `thinking time · ${s.turns} turn${s.turns === 1 ? '' : 's'}`}</div>
       ${perkChips(s, i)}
-      <div class="foot">
-        <span>${L.active === i ? '<span class="turnflag">● THEIR TURN</span>' : `${s.turns} turns`}</span>
-        <span>⏱ <span id="turn-${i}">0:00</span></span>
-      </div>
     </div>`).join('')}
   </div>
   <div class="nudge-bar" id="nudge" hidden>
@@ -688,12 +676,11 @@ function quadCard(i) {
     <div class="qinner">
       <div class="qhead">
         <div><div class="who">${esc(pName(s.playerId))}</div><div class="ldr">${esc(lName(s.leaderId))}</div></div>
-        <div class="qturn">${L.active === i ? '<span class="turnflag">● TURN</span> ' : ''}⏱ <span id="turn-${i}">0:00</span></div>
+        <div class="qturn">${s.turns} turn${s.turns === 1 ? '' : 's'}</div>
       </div>
-      <div class="qvp">
-        <button data-act="vp-" data-i="${i}" aria-label="minus">−</button>
-        <span class="${s.vp >= L.vpTarget ? 'hit' : ''}">${s.vp}</span>
-        <button class="plus" data-act="vp+" data-i="${i}" aria-label="plus">+</button>
+      <div class="qtime">
+        <span id="turn-${i}">0:00</span>
+        <div class="qflag">${L.active === i ? '● THEIR TURN' : ''}</div>
       </div>
       ${perkChips(s, i)}
     </div>
@@ -1116,8 +1103,6 @@ const actions = {
     st.seats.forEach((s, i) => { s.leaderId = pool[i] || ''; });
   },
   shuffleSeats() { shuffle(ensureSetup().seats); toast(`${pName(S.setup.seats[0]?.playerId)} goes first`); },
-  'vpt-'() { const st = ensureSetup(); st.vpTarget = Math.max(1, st.vpTarget - 1); },
-  'vpt+'() { const st = ensureSetup(); st.vpTarget++; },
   start() {
     const st = ensureSetup();
     const clash = st.seats.find(x => busyPlayers().has(x.playerId));
@@ -1157,8 +1142,7 @@ const actions = {
     setActive(nxt);
     buzz();
   },
-  'round-'() { S.live.round = Math.max(1, S.live.round - 1); },
-  'round+'() { S.live.round++; buzz(); },
+  'round-'() { S.live.round = Math.max(1, num(S.live.round) - 1); toast(`Round corrected to ${S.live.round}`); },
   async newRound() {
     // First-player marker passes one seat each round (seat 1 starts round 1).
     if (S.live?.roundCheck !== false) {
@@ -1221,12 +1205,6 @@ const actions = {
     nudgeSeen = nudgeLevel(); hideNudge();
   },
   snooze() { nudgeSeen = nudgeLevel(); hideNudge(); },
-  'vp-'({ i }) { const s = S.live.seats[i]; s.vp = Math.max(0, s.vp - 1); buzz(); },
-  'vp+'({ i }) {
-    const L = S.live, s = L.seats[i];
-    s.vp++; buzz();
-    if (s.vp === L.vpTarget) toast(`${pName(s.playerId)} hit ${L.vpTarget} VP. Game ends after this round.`);
-  },
   end() {
     const L = S.live;
     tStop(L.clock);

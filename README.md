@@ -11,12 +11,12 @@ It works offline after the first load.
 **At the table**
 - **Several tables at once**: the Play tab lists every game in progress (players, scores, round, clock). Each phone
   starts or opens its own; a player can't be seated at two tables, and a reload returns the phone to its game.
-- **Several phones per game**: anyone with Editor access can Open the same game and pass turns, add VP or toggle perks
+- **Several phones per game**: anyone with Editor access can Open the same game and pass turns or toggle perks
   from their own phone. Each phone sends only what it changed, so simultaneous taps on different things all count.
 - Pick players, assign leaders (or 🎲 randomize), and drag ☰ (or shuffle) to set seat order. Seat 1 goes first.
 - Tap a player's ● to change their colour (it swaps with whoever had it). Colours stay with players, not seat positions, and each player gets their last colour back by default.
 - Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
-- Per-player VP counters with big ± buttons, a round counter and a "hit 10 VP" alert.
+- Round counter: + runs the end-of-round checklist and advances; − only corrects a mistake. VP is not tracked mid-game (the board does that); enter it at the end.
 - Turn tracker: tap **Next turn** or tap a player's card. Think time is tracked per player.
 - **⚔️ Table time** for combat and discussion: the game clock keeps running, but no player is charged.
 - **⏰ Turn nudge**: if one player holds the turn past a set time (default 90s, the digital game's limit; 1/1.5/2/3 min or off),

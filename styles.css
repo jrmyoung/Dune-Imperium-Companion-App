@@ -266,3 +266,12 @@ body.quadmode .toast { bottom: auto; top: 10px; }
   .checklist .btn.big { padding: 10px; font-size: 16px; }
   .checklist .row .btn { padding: 8px; }
 }
+
+/* ---------- thinking time is the centrepiece now that VP lives on the board ---------- */
+.seat .tbig { font-size: 40px; font-weight: 900; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.1; margin: 8px 0 0; }
+.seat.active .tbig { color: var(--c); }
+.seat .vpl .turnflag { color: var(--c); }
+.qtime { text-align: center; }
+.qtime > span { font-size: clamp(40px, 15vh, 96px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 2px 12px #000; }
+.qcard.active .qtime > span { color: var(--c); }
+.qflag { min-height: 1.2em; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: var(--c); text-shadow: 0 1px 4px #000; }
