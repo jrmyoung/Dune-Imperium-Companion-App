@@ -124,7 +124,7 @@ function writeFailed(e) {
   const code = e && e.code;
   if (code === 'invalid_argument' || code === 'not_granted') {
     if (!cloud.readOnly) { cloud.readOnly = true; render(); }
-    toast('View only. Ask the owner for Contributor access to record games.');
+    toast('View only. To record games, ask the owner to invite you by email as an Editor.');
   } else if (code === 'quota_exceeded') toast('The ledger is full. Delete some old games.');
   else toast('Could not save. Check your connection and try again.');
 }
@@ -349,7 +349,7 @@ function render() {
 function banner() {
   if (cloud.status === 'connecting') return `<div class="banner">Connecting to the ledger…</div>`;
   if (cloud.status === 'cloud' && cloud.slow) return `<div class="banner warn">Can't reach the shared ledger right now. What you see may be out of date.</div>`;
-  if (cloud.status === 'cloud' && cloud.readOnly) return `<div class="banner">👀 View only. You can watch games and browse stats.</div>`;
+  if (cloud.status === 'cloud' && cloud.readOnly) return `<div class="banner">👀 View only: you can watch games and browse stats. To record games, sign in and ask the owner to invite your email as an <b>Editor</b>.</div>`;
   if (RT && cloud.status === 'local') return `<div class="banner warn">Not connected to the shared ledger. Anything recorded stays in this browser only.</div>`;
   return '';
 }
@@ -1095,7 +1095,7 @@ document.addEventListener('click', async e => {
   const fn = actions[t.dataset.act];
   if (!fn || t.disabled) return;
   e.stopPropagation();
-  if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner for Contributor access.');
+  if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner to invite you by email as an Editor.');
   if (cloud.status === 'connecting' && !READ_ONLY_OK.has(t.dataset.act)) return toast('Still connecting to the ledger…');
   await fn({ ...t.dataset });
   if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause'].includes(t.dataset.act)) hubOpen = false;

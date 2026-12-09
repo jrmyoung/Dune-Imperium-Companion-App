@@ -62,8 +62,8 @@ Legacy wins count toward the win totals. They don't count toward win % or averag
 Hosted as a Claude artifact: https://claude.ai/artifact/6iWGHMvMG58svnZG79JchZ
 
 In that version, data lives in the artifact's shared database rather than on one phone. Everyone the owner shares it with
-sees the same games and stats, and can watch a game in progress update live. Sharing levels:
-**Contributor** can record games, **Viewer** can only look.
+sees the same games and stats, and can watch a game in progress update live.
+To let someone record games, invite their email as an **Editor** from the Share menu. Anyone on the public link can only watch and browse stats.
 
 ## Running it yourself
 
