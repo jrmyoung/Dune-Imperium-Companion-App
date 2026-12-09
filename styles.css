@@ -282,3 +282,20 @@ body.quadmode .toast { bottom: auto; top: 10px; }
 .seat.first .who, .seat.first .ldr { padding-right: 44px; }
 .qturn { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .qfp { width: clamp(40px, 11vh, 72px); height: auto; filter: drop-shadow(0 2px 6px #000c); }
+
+/* ---------- table view, phone upright on the table (Lotus-style) ---------- */
+.quad.side { grid-template-rows: 1fr; grid-template-columns: 1fr 1fr; column-gap: 6px; row-gap: 0; }
+.qcol { display: grid; grid-template-rows: repeat(var(--n), minmax(0, 1fr)); row-gap: 56px; min-height: 0; }
+.qempty { border-radius: 16px; border: 2px dashed var(--line); opacity: .4; }
+.quad.side .qcard { container-type: size; }
+/* each card's contents turn to face the player on that long side */
+.quad.side.flip .qcard > .qimg, .quad.side.flip .qcard > .qshade, .quad.side.flip .qcard > .qinner {
+  inset: auto; left: 50%; top: 50%; width: 100cqh; height: 100cqw;
+}
+.quad.side.flip .qleft .qcard > * { transform: translate(-50%, -50%) rotate(90deg); }
+.quad.side.flip .qright .qcard > * { transform: translate(-50%, -50%) rotate(-90deg); }
+.quad.side .qtime > span { font-size: clamp(30px, 34cqmin, 110px); }
+.quad.side .qhead .who { font-size: clamp(15px, 9cqmin, 24px); }
+.quad.side .qfp { width: clamp(30px, 20cqmin, 64px); }
+.quad.side .qinner .perk { padding: 6px 8px; font-size: 13px; }
+.quad.side .hubmain { padding-left: 10px; }

@@ -519,6 +519,10 @@ let faceFlip = lsGet('arrakis-ledger.flip') !== '0';
 const landscapeMQ = window.matchMedia('(orientation: landscape) and (max-height: 600px)');
 const useQuad = () => quadPref === 'on' || (quadPref === 'auto' && landscapeMQ.matches);
 landscapeMQ.addEventListener?.('change', () => { quadPref = 'auto'; hubOpen = false; render(); });
+// Phone upright, lying flat in the middle of the table (Lotus-style): players
+// sit along the two long sides, so each quadrant turns to face its side.
+const portraitMQ = window.matchMedia('(orientation: portrait)');
+portraitMQ.addEventListener?.('change', () => { if (useQuad()) render(); });
 
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -722,11 +726,19 @@ function quadCard(i) {
 }
 
 function quadView() {
-  const L = S.live, { top, bottom } = quadOrder(L.seats.length);
+  const L = S.live, n = L.seats.length, { top, bottom } = quadOrder(n);
+  // Upright phone with 3-4 players: two columns, seat 1 bottom-left, then
+  // clockwise (up the left side, down the right side).
+  const side = portraitMQ.matches && n >= 3;
+  const left = [1, 0], right = n === 4 ? [2, 3] : [2]; // 3 players: bottom-right stays empty so the hub never covers a timer
+  const cards = side
+    ? `<div class="qcol qleft" style="--n:2">${left.map(quadCard).join('')}</div>
+       <div class="qcol qright" style="--n:2">${right.map(quadCard).join('')}${n === 3 ? '<div class="qempty"></div>' : ''}</div>`
+    : `${top.length ? `<div class="qrow qtop" style="--n:${top.length}">${top.map(quadCard).join('')}</div>` : ''}
+    <div class="qrow qbottom" style="--n:${bottom.length}">${bottom.map(quadCard).join('')}</div>`;
   return `
-  <div class="quad ${faceFlip ? 'flip' : ''}">
-    ${top.length ? `<div class="qrow qtop" style="--n:${top.length}">${top.map(quadCard).join('')}</div>` : ''}
-    <div class="qrow qbottom" style="--n:${bottom.length}">${bottom.map(quadCard).join('')}</div>
+  <div class="quad ${side ? 'side' : ''} ${faceFlip ? 'flip' : ''}">
+    ${cards}
     <div class="hub ${hubOpen ? 'open' : ''}">
       <div class="hubmain">
         <span class="hround">R${L.round}</span>
@@ -741,7 +753,7 @@ function quadView() {
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
         <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
         <button class="btn" data-act="roundCheckToggle">🧾 Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
-        <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Top row faces players' : 'All upright'}</button>
+        <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Facing players' : 'All upright'}</button>
         <button class="btn" data-act="quadOff">▭ Exit table view</button>
         <button class="btn" data-act="leaveGame">⇄ All games</button>
         <button class="btn danger" data-act="end">End game</button>
