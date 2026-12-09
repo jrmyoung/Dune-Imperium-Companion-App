@@ -1033,12 +1033,16 @@ function editView() {
   const opts = (list, cur, label) => list.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(label(x.id))}</option>`).join('');
   return `
   <h2>Edit game</h2>
-  ${g.orderTracked ? '' : '<p class="small muted">Turn order wasn\'t recorded for this game. Tap the token next to whoever went first to add it to the turn-order stats.</p>'}
+  ${g.orderTracked ? '' : '<p class="small muted">Turn order wasn\'t recorded for this game. Set it with ▲▼ and the token (who went first) to add it to the turn-order stats.</p>'}
   <div class="card">
     ${g.seats.map((s, i) => `
     <div class="edit-seat" style="--c:${seatColor(s, i)}">
       <div class="row">
         <button class="dot" data-act="cycleColor" data-scope="edit" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change"></button>
+        <span class="ordmove">
+          <button class="mini" data-act="editMove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(pName(s.playerId))} earlier in turn order">▲</button>
+          <button class="mini" data-act="editMove" data-i="${i}" data-d="1" ${i === g.seats.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(pName(s.playerId))} later in turn order">▼</button>
+        </span>
         <button class="fpbtn ${i === 0 && g.orderTracked ? 'on' : ''}" data-act="editFirst" data-i="${i}" title="${i === 0 && g.orderTracked ? 'First player' : 'Make first player'}"><img src="${FP_IMG}" alt=""><span>${g.orderTracked ? ORD[i] : '?'}</span></button>
         <select class="grow" data-change="editPlayer" data-i="${i}">${opts(S.players, s.playerId, pName)}</select>
         <select class="grow" data-change="editLeader" data-i="${i}">${opts(S.leaders, s.leaderId, lFull)}</select>
@@ -1228,6 +1232,16 @@ const actions = {
     if (!i) return;
     st.seats = rotateSeats(st.seats, i);
     toast(`${pName(st.seats[0].playerId)} has the first-player marker`);
+  },
+  editMove({ i, d }) {
+    if (!editing) return;
+    const a = +i, b = a + +d, seats = editing.seats;
+    if (b < 0 || b >= seats.length) return;
+    seats.forEach((x, k) => { if (!Number.isInteger(x.color)) x.color = colorIdx(x, k); });
+    [seats[a], seats[b]] = [seats[b], seats[a]];
+    const w = num(editing.winner);
+    editing.winner = w === a ? b : w === b ? a : w;
+    editing.orderTracked = true;
   },
   editFirst({ i }) {
     if (!editing) return;
