@@ -275,3 +275,10 @@ body.quadmode .toast { bottom: auto; top: 10px; }
 .qtime > span { font-size: clamp(40px, 15vh, 96px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 2px 12px #000; }
 .qcard.active .qtime > span { color: var(--c); }
 .qflag { min-height: 1.2em; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: var(--c); text-shadow: 0 1px 4px #000; }
+
+/* first-player marker */
+.seat .fp { position: absolute; top: 6px; right: 6px; width: 40px; height: 40px; filter: drop-shadow(0 2px 4px #000a); pointer-events: none; }
+.seat.first .ava { right: 52px; }
+.seat.first .who, .seat.first .ldr { padding-right: 44px; }
+.qturn { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.qfp { width: clamp(40px, 11vh, 72px); height: auto; filter: drop-shadow(0 2px 6px #000c); }

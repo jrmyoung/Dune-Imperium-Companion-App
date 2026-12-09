@@ -438,6 +438,11 @@ function liveRunning() { return !!S.live?.clock.since; }
 
 // Whichever clock is ticking besides the game clock: the active player's, or table time
 // (combat, discussion, rules lookups) when nobody holds the turn.
+// First-player marker: seat 1 in round 1, then one seat clockwise each round.
+function firstSeat(L) { return (Math.max(1, num(L.round)) - 1) % L.seats.length; }
+const FP_IMG = 'icons/first-player.webp';
+const fpBadge = (cls) => `<img class="${cls}" src="${FP_IMG}" alt="First player" title="First player">`;
+
 function curTimer(L) {
   if (!L.table) L.table = { acc: 0, since: null };
   return L.active != null ? L.seats[L.active].turn : L.table;
@@ -619,7 +624,8 @@ function liveView() {
   </div>
   <div class="seats n${L.seats.length}">
     ${L.seats.map((s, i) => `
-    <div class="seat ${L.active === i ? 'active' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
+    <div class="seat ${L.active === i ? 'active' : ''} ${firstSeat(L) === i ? 'first' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
+      ${firstSeat(L) === i ? fpBadge('fp') : ''}
       ${leaderImg(s.leaderId) ? `<img class="limg ava" src="${esc(leaderImg(s.leaderId))}" alt="">` : ''}
       <div class="who">${esc(pName(s.playerId))}</div>
       <div class="ldr">${esc(lName(s.leaderId))}</div>
@@ -640,7 +646,7 @@ function liveView() {
   </div>
   <button class="btn ghost newround" data-act="quadOn">⛶ Table view (landscape quadrants)</button>
   <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
-  <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[L.round % L.seats.length].playerId))} goes first</button>
+  <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[num(L.round) % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px">
     <button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button>
     <button class="btn ghost small" data-act="roundCheckToggle">🧾 Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
@@ -676,7 +682,7 @@ function quadCard(i) {
     <div class="qinner">
       <div class="qhead">
         <div><div class="who">${esc(pName(s.playerId))}</div><div class="ldr">${esc(lName(s.leaderId))}</div></div>
-        <div class="qturn">${s.turns} turn${s.turns === 1 ? '' : 's'}</div>
+        <div class="qturn">${firstSeat(L) === i ? fpBadge('qfp') : ''}<span>${s.turns} turn${s.turns === 1 ? '' : 's'}</span></div>
       </div>
       <div class="qtime">
         <span id="turn-${i}">0:00</span>
@@ -1144,24 +1150,32 @@ const actions = {
   },
   'round-'() { S.live.round = Math.max(1, num(S.live.round) - 1); toast(`Round corrected to ${S.live.round}`); },
   async newRound() {
-    // First-player marker passes one seat each round (seat 1 starts round 1).
+    // While the round is being resolved (combat, makers, recall) the clock is
+    // table time, not anyone's turn. Once done, the new first player is up.
+    const id = myGame;
     if (S.live?.roundCheck !== false) {
-      const id = myGame;
+      const prev = S.live.active;
+      setTableTime(); save(); render(); // other phones see table time too
       const r = await roundChecklist(S.live);
-      if (!r || myGame !== id || !S.live) return; // cancelled, or the game changed meanwhile
+      if (myGame !== id || !S.live) return; // the game changed meanwhile
+      if (!r) { // "Not yet": hand the turn back if nobody else moved it
+        const L = S.live;
+        if (prev != null && L.active == null) { // resume their turn without counting a new one
+          tStop(curTimer(L)); L.active = prev; if (liveRunning()) tStart(curTimer(L));
+        }
+        return;
+      }
       if (r === 'off') S.live.roundCheck = false;
     }
     const L = S.live;
-    L.round++;
-    const first = (L.round - 1) % L.seats.length;
-    // Start the round on the table clock (reveal conflict, draw, chat).
-    // "Next turn" then hands it to the new first player.
-    tStop(curTimer(L));         // stop whoever was going
+    L.round = num(L.round) + 1;
+    const first = firstSeat(L);
+    tStop(curTimer(L));
     L.active = null;
-    L.lastActive = (first - 1 + L.seats.length) % L.seats.length;
-    if (liveRunning()) tStart(curTimer(L));
+    L.lastActive = null;
+    setActive(first);
     buzz(30);
-    toast(`Round ${L.round} · table time. Next turn → ${pName(L.seats[first].playerId)}`);
+    toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} has the first-player marker`);
   },
   roundCheckToggle() {
     const target = S.live && !S.live.ending ? S.live : ensureSetup();
