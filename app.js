@@ -517,12 +517,43 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } };
 let faceFlip = lsGet('arrakis-ledger.flip') !== '0';
 const landscapeMQ = window.matchMedia('(orientation: landscape) and (max-height: 600px)');
-const useQuad = () => quadPref === 'on' || (quadPref === 'auto' && landscapeMQ.matches);
+const useQuad = () => quadPref === 'on' || (quadPref === 'auto' && (landscapeMQ.matches || (autoFlat && flat && !!S.live)));
 landscapeMQ.addEventListener?.('change', () => { quadPref = 'auto'; hubOpen = false; render(); });
 // Phone upright, lying flat in the middle of the table (Lotus-style): players
 // sit along the two long sides, so each quadrant turns to face its side.
 const portraitMQ = window.matchMedia('(orientation: portrait)');
 portraitMQ.addEventListener?.('change', () => { if (useQuad()) render(); });
+
+// Lay the phone flat on the table and table view opens; pick it up and it closes.
+// Uses the tilt sensor; does nothing where the browser doesn't share it.
+let autoFlat = lsGet('arrakis-ledger.autoflat') !== '0';
+let flat = false, tiltSeen = false, flatTimer = null;
+function onTilt(e) {
+  if (e.beta == null || e.gamma == null) return;
+  tiltSeen = true;
+  const b = Math.abs(e.beta), g = Math.abs(e.gamma);
+  const want = flat ? !(b > 35 || g > 35) : (b < 12 && g < 12); // hysteresis
+  if (want === flat) { clearTimeout(flatTimer); flatTimer = null; return; }
+  if (flatTimer) return;
+  flatTimer = setTimeout(() => {           // must hold the new position ~0.8 s
+    flatTimer = null;
+    flat = want;
+    if (quadPref === 'off') quadPref = 'auto'; // a manual exit lasts until the phone moves
+    if (!flat) hubOpen = false;
+    if (S.live && autoFlat && quadPref === 'auto') render();
+  }, 800);
+}
+window.addEventListener('deviceorientation', onTilt);
+// iPhones only share the sensor after a tap asks for it.
+let tiltAsked = false;
+function askTilt() {
+  if (tiltAsked || !autoFlat) return;
+  tiltAsked = true;
+  try {
+    const req = window.DeviceOrientationEvent?.requestPermission;
+    if (typeof req === 'function') req.call(DeviceOrientationEvent).catch(() => {});
+  } catch (_) { /* not available here */ }
+}
 
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -682,6 +713,7 @@ function liveView() {
   <div class="row" style="justify-content:center;margin-top:8px">
     <button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button>
     <button class="btn ghost small" data-act="roundCheckToggle">🧾 Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
+    <button class="btn ghost small" data-act="autoFlatToggle">📱 Lay flat → table view: ${autoFlat ? 'On' : 'Off'}</button>
   </div>
   <p class="small muted" style="text-align:center">${L.active == null
     ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
@@ -753,6 +785,7 @@ function quadView() {
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
         <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
         <button class="btn" data-act="roundCheckToggle">🧾 Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
+        <button class="btn" data-act="autoFlatToggle">📱 Auto when flat: ${autoFlat ? 'on' : 'off'}</button>
         <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Facing players' : 'All upright'}</button>
         <button class="btn" data-act="quadOff">▭ Exit table view</button>
         <button class="btn" data-act="leaveGame">⇄ All games</button>
@@ -1251,6 +1284,11 @@ const actions = {
     try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch (_) { /* ignore */ }
   },
   hubMenu() { hubOpen = !hubOpen; },
+  autoFlatToggle() {
+    autoFlat = !autoFlat; lsSet('arrakis-ledger.autoflat', autoFlat ? '1' : '0');
+    if (autoFlat) { tiltAsked = false; askTilt(); }
+    toast(autoFlat ? (tiltSeen ? 'Table view opens when the phone lies flat' : 'Lay the phone flat to open table view (needs the tilt sensor)') : 'Auto table view off');
+  },
   flip() { faceFlip = !faceFlip; lsSet('arrakis-ledger.flip', faceFlip ? '1' : '0'); },
   clearImg({ id }) { const l = leader(id); if (l) l.img = ''; },
   nudgeCycle() {
@@ -1357,9 +1395,10 @@ const actions = {
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame', 'autoFlatToggle']);
 document.addEventListener('click', async e => {
   if (S.live) unlockAudio();
+  if (S.live || e.target.closest?.("[data-act=start],[data-act=joinGame]")) askTilt();
   const t = e.target.closest('[data-tab],[data-act]');
   if (!t || t.closest('#modal')) return;
   if (t.dataset.tab) { if (t.dataset.tab !== 'history') editing = null; tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
@@ -1369,7 +1408,7 @@ document.addEventListener('click', async e => {
   if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner to invite you by email as an Editor.');
   if (cloud.status === 'connecting' && !READ_ONLY_OK.has(t.dataset.act)) return toast('Still connecting to the ledger…');
   await fn({ ...t.dataset });
-  if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause', 'roundCheckToggle'].includes(t.dataset.act)) hubOpen = false;
+  if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause', 'roundCheckToggle', 'autoFlatToggle'].includes(t.dataset.act)) hubOpen = false;
   save();
   render();
 });

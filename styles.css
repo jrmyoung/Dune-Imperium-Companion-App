@@ -299,3 +299,6 @@ body.quadmode .toast { bottom: auto; top: 10px; }
 .quad.side .qfp { width: clamp(30px, 20cqmin, 64px); }
 .quad.side .qinner .perk { padding: 6px 8px; font-size: 13px; }
 .quad.side .hubmain { padding-left: 10px; }
+/* hub menu: never taller than the space below the hub */
+.quad .hubmenu { max-height: calc(50vh - 40px); overflow-y: auto; }
+@media (orientation: landscape) { .quad .hubmenu { grid-template-columns: repeat(3, 1fr); width: min(540px, 92vw); } }
