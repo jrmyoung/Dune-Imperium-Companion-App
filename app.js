@@ -3,6 +3,7 @@
 'use strict';
 
 const KEY = 'arrakis-ledger.v1';
+const MAX_SEATS = 4;
 // The four player colours in the Uprising box.
 const SEAT_COLORS = ['#c4452f', '#3f7fd1', '#5fa548', '#e0b52f'];
 const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
@@ -1046,7 +1047,7 @@ const actions = {
     const i = st.seats.findIndex(s => s.playerId === id);
     if (i >= 0) st.seats.splice(i, 1);
     else if (busyPlayers().has(id)) return toast(`${pName(id)} is already playing at table ${busyPlayers().get(id)}.`);
-    else if (st.seats.length >= 6) return toast('Six seats max. Someone sits this one out.');
+    else if (st.seats.length >= MAX_SEATS) return toast('Four players max. Someone sits this one out (or starts another table).');
     else st.seats.push({ playerId: id, leaderId: '', color: pickColor(id, st.seats) });
   },
   cycleColor({ i, scope }) {
