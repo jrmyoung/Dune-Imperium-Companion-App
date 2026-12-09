@@ -1598,9 +1598,19 @@ function nudgeLevel() {
   return Math.floor(turnSegment(L) / (L.nudge * 1000));
 }
 let nudgeSeen = 0, nudgeAlerted = 0, nudgeTurnKey = '';
+// Full-screen red alarm. Lives outside #app so re-renders don't restart it.
+const nudgeFlash = document.createElement('div');
+nudgeFlash.id = 'nudge-flash';
+nudgeFlash.setAttribute('aria-hidden', 'true');
+document.body.appendChild(nudgeFlash);
+function flashScreen() {
+  nudgeFlash.classList.remove('burst'); void nudgeFlash.offsetWidth; // restart the burst
+  nudgeFlash.classList.add('burst', 'on');
+}
 function hideNudge() {
   const n = document.getElementById('nudge');
   if (n) n.hidden = true;
+  nudgeFlash.classList.remove('on', 'burst');
   document.querySelectorAll('.nudging').forEach(el => el.classList.remove('nudging'));
 }
 function nudgeTick() {
@@ -1616,8 +1626,10 @@ function nudgeTick() {
   bar.hidden = false;
   document.querySelector(`[data-seat="${L.active}"]`)?.classList.add('nudging');
   document.getElementById('nudge-msg').textContent = `Still ${pName(L.seats[L.active].playerId)}'s turn? ${clock(turnSegment(L))}`;
+  nudgeFlash.classList.add('on');            // red edges keep pulsing until someone taps
   if (lvl > nudgeAlerted) {
     nudgeAlerted = lvl;
+    flashScreen();                             // every phone flashes; only the host beeps
     if (L.host === DEVICE) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
   }
 }
