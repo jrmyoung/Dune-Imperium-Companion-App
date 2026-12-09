@@ -247,3 +247,22 @@ body.quadmode .toast { bottom: auto; top: 10px; }
 .warnline { color: var(--sand); background: color-mix(in srgb, var(--blood) 35%, transparent); border-radius: 8px; padding: 4px 8px; }
 .chip.busy { opacity: .45; }
 .chip small { font-size: 11px; }
+
+/* ---------- end-of-round checklist ---------- */
+.modal .sheet.checklist { width: min(440px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
+.steps { display: grid; gap: 6px; }
+.step { display: grid; grid-template-columns: 32px 1fr 24px; gap: 10px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.step .ico { font-size: 22px; text-align: center; }
+.step .tick { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; color: transparent; font-weight: 800; font-size: 14px; }
+.step.on { border-color: var(--ok); }
+.step.on .tick { background: var(--ok); border-color: var(--ok); color: #1a120b; }
+.step.on b { text-decoration: line-through; opacity: .7; }
+@media (max-height: 500px) {
+  .modal { padding: 8px; }
+  .modal .sheet.checklist { width: min(720px, 100%); gap: 8px; padding: 12px; }
+  .checklist .steps { grid-template-columns: 1fr 1fr; }
+  .checklist .step { padding: 6px 8px; grid-template-columns: 26px 1fr 22px; }
+  .checklist .step .small { font-size: 12px; }
+  .checklist .btn.big { padding: 10px; font-size: 16px; }
+  .checklist .row .btn { padding: 8px; }
+}

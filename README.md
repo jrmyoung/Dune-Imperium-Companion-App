@@ -26,6 +26,9 @@ It works offline after the first load.
 - **⛶ Table view**: turn the phone sideways (or tap the button) for a full-screen quadrant per player,
   life-counter style, with the top row rotated to face the players across the table and each leader's picture behind them.
   The centre hub has the clock, Next turn, ⚔️ table time and a menu.
+- **🧾 End-of-round checklist** on New round: combat resolved, Makers (+1 spice on each maker space with no Agent:
+  Imperial Basin, Hagga Basin, Deep Desert), recall Agents and pass First Player (it names who), reveal the next
+  Conflict card. The round only advances on Done; it can be switched off per game or in setup.
 - **↻ New round** button: adds 1 to the round and hands the turn to the new first player (the marker passes one seat each round).
 - Keeps the screen awake during a game where the browser supports it.
 

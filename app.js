@@ -332,6 +332,39 @@ async function connect() {
   }, failed);
 }
 
+/* ---------- end-of-round checklist (Uprising: Combat → Makers → Recall → next round) ---------- */
+function roundChecklist(L) {
+  const next = num(L.round) + 1;
+  const first = pName(L.seats[(next - 1) % L.seats.length].playerId);
+  const steps = [
+    ['⚔️', 'Combat resolved', 'Rewards paid, troops in the conflict back to supply.'],
+    ['🪱', 'Makers: +1 spice', 'On each maker space with no Agent: Imperial Basin, Hagga Basin, Deep Desert.'],
+    ['↩️', 'Recall Agents', `Pass the First Player marker to ${first}.`],
+    ['🃏', `Round ${next}: reveal the next Conflict card`, 'Everyone draws 5 cards.'],
+  ];
+  return new Promise(resolve => {
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="sheet checklist" role="dialog" aria-modal="true" aria-label="End of round ${esc(L.round)}">
+      <p><b>End of round ${esc(L.round)}</b></p>
+      <div class="steps">${steps.map(([ico, t, sub], k) => `
+        <button class="step" data-step="${k}" aria-pressed="false"><span class="ico">${ico}</span><span><b>${esc(t)}</b><br><span class="small muted">${esc(sub)}</span></span><span class="tick">✓</span></button>`).join('')}
+      </div>
+      <button class="btn primary big" data-m="done">Done → Round ${next}</button>
+      <div class="row"><button class="btn ghost grow" data-m="cancel">Not yet</button><button class="btn ghost grow" data-m="off">Done, stop showing this</button></div>
+    </div>`;
+    m.classList.add('show');
+    m.querySelector('[data-m=done]').focus();
+    const close = v => { m.classList.remove('show'); m.innerHTML = ''; m.onclick = null; resolve(v); };
+    m.onclick = e => {
+      const st = e.target.closest('.step');
+      if (st) { const on = st.classList.toggle('on'); st.setAttribute('aria-pressed', on); buzz(10); return; }
+      const b = e.target.closest('[data-m]');
+      if (b) close(b.dataset.m === 'cancel' ? null : b.dataset.m);
+      else if (e.target === m) close(null);
+    };
+  });
+}
+
 /* ---------- in-page dialogs (the artifact frame blocks confirm/prompt) ---------- */
 function ask(msg, { ok = 'OK', danger = false, input = false, placeholder = '' } = {}) {
   return new Promise(resolve => {
@@ -514,6 +547,7 @@ function lobbyView() {
 function ensureSetup() {
   if (!S.setup) S.setup = { seats: [], vpTarget: 10, nudge: 90 };
   if (S.setup.nudge === undefined) S.setup.nudge = 90;
+  if (S.setup.roundCheck === undefined) S.setup.roundCheck = true;
   S.setup.seats.forEach((x, k) => { if (!Number.isInteger(x.color)) x.color = colorIdx(x, k); });
   return S.setup;
 }
@@ -565,6 +599,10 @@ function setupView() {
     <span class="grow">⏰ Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
     <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
   </div>
+  <div class="row card">
+    <span class="grow">🧾 End-of-round checklist<br><span class="small muted">Makers spice, recall, first player: shown on New round</span></span>
+    <button class="btn" data-act="roundCheckToggle">${st.roundCheck !== false ? 'On' : 'Off'}</button>
+  </div>
   <button class="btn primary big" data-act="start" ${ready ? '' : 'disabled'}>Start game ⏳</button>
   <p class="small muted" style="text-align:center">${ready ? '' : 'Every seat needs a leader.'}</p>
   <button class="btn ghost big" data-act="manual" ${ready ? '' : 'disabled'}>Log a finished game (no timer)</button>
@@ -615,7 +653,10 @@ function liveView() {
   <button class="btn ghost newround" data-act="quadOn">⛶ Table view (landscape quadrants)</button>
   <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[L.round % L.seats.length].playerId))} goes first</button>
-  <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button></div>
+  <div class="row" style="justify-content:center;margin-top:8px">
+    <button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button>
+    <button class="btn ghost small" data-act="roundCheckToggle">🧾 Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
+  </div>
   <p class="small muted" style="text-align:center">${L.active == null
     ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
     : 'Tap a card to give that player the turn. Use ⚔️ Table for combat or discussion.'}</p>`;
@@ -678,6 +719,7 @@ function quadView() {
         <button class="btn" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button>
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
         <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
+        <button class="btn" data-act="roundCheckToggle">🧾 Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
         <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Top row faces players' : 'All upright'}</button>
         <button class="btn" data-act="quadOff">▭ Exit table view</button>
         <button class="btn" data-act="leaveGame">⇄ All games</button>
@@ -1080,7 +1122,7 @@ const actions = {
     const st = ensureSetup();
     const clash = st.seats.find(x => busyPlayers().has(x.playerId));
     if (clash) return toast(`${pName(clash.playerId)} is already playing at table ${busyPlayers().get(clash.playerId)}.`);
-    openGame({ startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, nudge: st.nudge ?? 90, host: DEVICE, seats: st.seats.map(newSeat) });
+    openGame({ startedAt: now(), vpTarget: st.vpTarget, round: 1, active: null, clock: { acc: 0, since: now() }, table: { acc: 0, since: null }, nudge: st.nudge ?? 90, roundCheck: st.roundCheck !== false, host: DEVICE, seats: st.seats.map(newSeat) });
     unlockAudio();
     setActive(0);
     keepAwake(true);
@@ -1117,8 +1159,14 @@ const actions = {
   },
   'round-'() { S.live.round = Math.max(1, S.live.round - 1); },
   'round+'() { S.live.round++; buzz(); },
-  newRound() {
+  async newRound() {
     // First-player marker passes one seat each round (seat 1 starts round 1).
+    if (S.live?.roundCheck !== false) {
+      const id = myGame;
+      const r = await roundChecklist(S.live);
+      if (!r || myGame !== id || !S.live) return; // cancelled, or the game changed meanwhile
+      if (r === 'off') S.live.roundCheck = false;
+    }
     const L = S.live;
     L.round++;
     const first = (L.round - 1) % L.seats.length;
@@ -1128,6 +1176,10 @@ const actions = {
     setActive(first);
     buzz(30);
     toast(`Round ${L.round}: ${pName(L.seats[first].playerId)} goes first`);
+  },
+  roundCheckToggle() {
+    const target = S.live && !S.live.ending ? S.live : ensureSetup();
+    target.roundCheck = target.roundCheck === false;
   },
   joinGame({ id }) {
     if (!S.lives[id]) return;
@@ -1283,7 +1335,7 @@ document.addEventListener('click', async e => {
   if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner to invite you by email as an Editor.');
   if (cloud.status === 'connecting' && !READ_ONLY_OK.has(t.dataset.act)) return toast('Still connecting to the ledger…');
   await fn({ ...t.dataset });
-  if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause'].includes(t.dataset.act)) hubOpen = false;
+  if (hubOpen && t.closest('.hubmenu') && !['nudgeCycle', 'flip', 'pause', 'roundCheckToggle'].includes(t.dataset.act)) hubOpen = false;
   save();
   render();
 });
