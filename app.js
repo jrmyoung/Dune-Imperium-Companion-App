@@ -78,6 +78,7 @@ const cloud = {
   db: null, status: RT ? 'connecting' : 'local', readOnly: false, slow: false,
   ready: { roster: false, live: false }, last: { roster: '' },
   writing: {}, again: {}, timers: {}, pending: new Set(),
+  base: {},           // per game: the stored state our next merge is computed against
   dropped: new Set(), // games this phone ended: never write them again
   fresh: new Set(),   // games this phone just started and hasn't written yet
   at: {},             // last write time per game, to spot abandoned ones
@@ -142,8 +143,68 @@ function save() {
   if (cloud.ready.roster) queueWrite('roster', 'ledger/roster', rosterBody, 700);
   // Only the game this phone is on: other tables' games are theirs to write.
   if (cloud.ready.live && myGame && S.lives[myGame]) {
-    const id = myGame, obj = S.lives[id];
-    queueWrite('live:' + id, 'live/' + id, () => ({ live: obj, by: TAB, at: now() }), 250);
+    const id = myGame, key = 'live:' + id;
+    clearTimeout(cloud.timers[key]);
+    cloud.pending.add(key);
+    cloud.timers[key] = setTimeout(() => flushLive(id), 250);
+  }
+}
+
+/* Several phones can record the same game. Each write sends only the fields this phone changed (a merge),
+   so one person tapping Next while another adds a VP keeps both. Seats are stored as an object keyed by
+   seat number, because a merge replaces arrays whole. Only taps on the very same field at the same moment
+   can still overwrite each other. */
+function toStore(l) {
+  const c = clone(l);
+  c.seats = Object.fromEntries((c.seats || []).map((x, i) => [String(i), x]));
+  return c;
+}
+function fromStore(l) {
+  if (!l || typeof l !== 'object') return null;
+  const c = clone(l);
+  if (c.seats && !Array.isArray(c.seats) && typeof c.seats === 'object') {
+    c.seats = Object.keys(c.seats).sort((a, b) => a - b).map(k => c.seats[k]);
+  }
+  return c;
+}
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+// What changed from a to b, as a nested patch (null for removed keys); undefined if nothing.
+function diff(a, b) {
+  const out = {};
+  let any = false;
+  for (const k of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    const x = a?.[k], y = b?.[k];
+    if (isObj(x) && isObj(y)) { const d = diff(x, y); if (d) { out[k] = d; any = true; } }
+    else if (JSON.stringify(x ?? null) !== JSON.stringify(y ?? null)) { out[k] = y === undefined ? null : y; any = true; }
+  }
+  return any ? out : undefined;
+}
+
+async function flushLive(id) {
+  const key = 'live:' + id, ref = cloud.db.doc('live/' + id);
+  if (cloud.dropped.has(key)) { cloud.pending.delete(key); return; }
+  if (cloud.writing[key]) { cloud.again[key] = true; return; }
+  cloud.pending.delete(key);
+  const obj = S.lives[id];
+  if (!obj) return;
+  const cur = toStore(obj), base = cloud.base[key];
+  const patch = base ? diff(base, cur) : null;
+  if (base && !patch) return;
+  cloud.writing[key] = true;
+  try {
+    if (!base) await ref.set({ live: cur, by: TAB, at: now() });
+    else await ref.update({ live: patch, by: TAB, at: now() });
+    cloud.base[key] = cur;
+    cloud.fresh.delete(key);
+  } catch (e) {
+    // A merge fails if the game is gone: someone saved or discarded it on another phone.
+    let gone = false;
+    if (base && e?.code === 'invalid_argument') { try { gone = !(await ref.get()).exists; } catch (_) { /* unknown */ } }
+    if (gone) { cloud.dropped.add(key); delete S.lives[id]; if (myGame === id) { setMyGame(null); keepAwake(false); } toast('That game was finished on another phone.'); render(); }
+    else writeFailed(e);
+  } finally {
+    cloud.writing[key] = false;
+    if (cloud.again[key]) { cloud.again[key] = false; flushLive(id); }
   }
 }
 
@@ -244,12 +305,13 @@ async function connect() {
       const data = d.data() || {};
       cloud.at[d.id] = num(data.at);
       const mine = S.lives[d.id];
-      // Keep our own copy while we have edits on the way, or when this is our own write echoing back.
-      if (mine && (d.metadata?.hasPendingWrites || cloud.pending.has(key) || cloud.writing[key] || data.by === TAB)) { next[d.id] = mine; continue; }
-      const l = validLive(clone(data.live));
+      // Keep our own copy while we have edits on the way; otherwise take the store's (merged) state.
+      if (mine && (d.metadata?.hasPendingWrites || cloud.pending.has(key) || cloud.writing[key])) { next[d.id] = mine; continue; }
+      const l = validLive(fromStore(data.live));
       if (!l) continue;
       next[d.id] = l;
-      cloud.last[key] = JSON.stringify(l);
+      // Older records keep seats as a list, which a merge can't patch: the first write replaces them whole.
+      cloud.base[key] = Array.isArray(data.live?.seats) ? null : toStore(l);
     }
     // Games this phone just started may not be in the store yet.
     for (const [id, obj] of Object.entries(S.lives)) if (!next[id] && cloud.fresh.has('live:' + id)) next[id] = obj;

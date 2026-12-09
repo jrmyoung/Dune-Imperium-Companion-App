@@ -11,6 +11,8 @@ It works offline after the first load.
 **At the table**
 - **Several tables at once**: the Play tab lists every game in progress (players, scores, round, clock). Each phone
   starts or opens its own; a player can't be seated at two tables, and a reload returns the phone to its game.
+- **Several phones per game**: anyone with Editor access can Open the same game and pass turns, add VP or toggle perks
+  from their own phone. Each phone sends only what it changed, so simultaneous taps on different things all count.
 - Pick players, assign leaders (or 🎲 randomize), and drag ☰ (or shuffle) to set seat order. Seat 1 goes first.
 - Tap a player's ● to change their colour (it swaps with whoever had it). Colours stay with players, not seat positions, and each player gets their last colour back by default.
 - Game clock with pause/resume. It uses timestamps, so it survives screen lock, app switching and reloads.
