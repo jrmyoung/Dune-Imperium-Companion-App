@@ -524,9 +524,14 @@ function setActive(i) {
   pushHist(L, { f: L.active ?? null, t: i, fa: L.seats[i].turn.acc, inc: 1, la: L.lastActive ?? null, ts: L.turnStartAcc ?? null });
   L.active = i;
   L.seats[i].turns++;
+  L.seats[i].rturns = rTurns(L.seats[i]) + 1;
   L.turnStartAcc = tRead(L.seats[i].turn);
   if (liveRunning()) tStart(curTimer(L));
 }
+
+// Turns taken this round (games started before this was tracked fall back to the total).
+const rTurns = s => Number.isInteger(s.rturns) ? s.rturns : num(s.turns);
+const ordinal = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 
 function setTableTime() {
   const L = S.live;
@@ -742,7 +747,7 @@ function liveView() {
       </div>
       <div class="tbig"><span id="turn-${i}">0:00</span></div>
       <div class="nbar"><i id="nb-${i}"></i></div>
-      <div class="vpl">${L.active === i ? '<span class="turnflag">Their turn</span>' : `${s.turns} turn${s.turns === 1 ? '' : 's'}`}</div>
+      <div class="vpl">${L.active === i ? `<span class="turnflag">Their turn</span> · ${ordinal(rTurns(s))} this round` : `${rTurns(s)} turn${rTurns(s) === 1 ? '' : 's'} this round`}</div>
       ${perkChips(s, i)}
     </div>`).join('')}
   </div>
@@ -802,7 +807,7 @@ function quadCard(i) {
     <div class="qinner">
       <div class="qhead">
         <div><div class="who">${esc(pName(s.playerId))}</div><div class="ldr">${esc(lName(s.leaderId))}</div></div>
-        <div class="qturn">${firstSeat(L) === i ? fpBadge('qfp') : ''}<span>${s.turns} turn${s.turns === 1 ? '' : 's'}</span></div>
+        <div class="qturn">${firstSeat(L) === i ? fpBadge('qfp') : ''}<span>${rTurns(s)} turn${rTurns(s) === 1 ? '' : 's'} this round</span></div>
       </div>
       <div class="qtime">
         <span id="turn-${i}">0:00</span>
@@ -1245,7 +1250,7 @@ function pickColor(playerId, seats) {
 }
 
 function newSeat(s) {
-  return { playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: null, hc: null, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, turn: { acc: 0, since: null } };
+  return { playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: null, hc: null, vp: 0, spice: 0, solari: 0, water: 0, turns: 0, rturns: 0, turn: { acc: 0, since: null } };
 }
 
 const actions = {
@@ -1358,7 +1363,7 @@ const actions = {
     tStop(toT);
     const moved = Math.max(0, toT.acc - num(rec.fa));
     toT.acc -= moved; fromT.acc += moved;           // time since the switch goes back
-    if (rec.inc && rec.t != null) L.seats[rec.t].turns = Math.max(0, num(L.seats[rec.t].turns) - 1);
+    if (rec.inc && rec.t != null) { const x = L.seats[rec.t]; x.turns = Math.max(0, num(x.turns) - 1); x.rturns = Math.max(0, rTurns(x) - 1); }
     L.active = rec.f; L.lastActive = rec.la; L.turnStartAcc = rec.ts;
     if (liveRunning()) tStart(curTimer(L));
     const who = rec.f == null ? 'Parley' : `${pName(L.seats[rec.f].playerId)}'s turn`;
@@ -1394,6 +1399,7 @@ const actions = {
     }
     const L = S.live;
     L.round = num(L.round) + 1;
+    L.seats.forEach(x => { x.rturns = 0; });
     const first = firstSeat(L);
     tStop(curTimer(L));
     L.active = null;
