@@ -120,6 +120,7 @@ function syncLive() { S.live = (myGame && S.lives[myGame]) || null; }
 function setMyGame(id) { myGame = id || null; LS.set(GAME_KEY, myGame || ''); syncLive(); }
 syncLive();
 let tab = S.live ? 'play' : 'stats';
+let moreOpen = false; // live screen's More panel, kept open across re-renders
 
 function openGame(obj) {
   const id = uid();
@@ -746,7 +747,11 @@ function liveView() {
     <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime"><span>Parley</span><span class="tt" id="table-time">0:00</span></button>
     <button class="btn danger" data-act="end">End</button>
   </div>
-  <button class="btn ghost newround" data-act="quadOn">Table view</button>
+  <div class="livebar2">
+    <button class="btn ghost" data-act="quadOn">Table view</button>
+    <button class="btn ghost moretoggle ${moreOpen ? 'on' : ''}" data-act="moreToggle" aria-expanded="${moreOpen}">${moreOpen ? 'Less ▴' : 'More ▾'}</button>
+  </div>
+  ${!moreOpen ? '' : `<div class="morebody">
   <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[num(L.round) % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px">
@@ -756,7 +761,8 @@ function liveView() {
   </div>
   <p class="small muted" style="text-align:center">${L.active == null
     ? 'Parley: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
-    : 'Tap a card to give that player the turn. Use Parley for combat, discussion or the end of a round.'}</p>`;
+    : 'Tap a card to give that player the turn. Use Parley for combat, discussion or the end of a round.'}</p>
+  </div>`}`;
 }
 
 function perkChips(s, i) {
@@ -1413,6 +1419,7 @@ const actions = {
     target.nudge = opts[(opts.indexOf(cur) + 1) % opts.length];
     nudgeSeen = nudgeLevel(); hideNudge();
   },
+  moreToggle() { moreOpen = !moreOpen; },
   snooze() { nudgeSeen = nudgeLevel(); hideNudge(); },
   end() {
     const L = S.live;
@@ -1510,7 +1517,7 @@ const actions = {
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame', 'autoFlatToggle']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame', 'autoFlatToggle', 'moreToggle']);
 document.addEventListener('click', async e => {
   if (S.live) unlockAudio();
   if (S.live || e.target.closest?.("[data-act=start],[data-act=joinGame]")) askTilt();
@@ -1518,6 +1525,7 @@ document.addEventListener('click', async e => {
   if (!t || t.closest('#modal')) return;
   if (t.dataset.tab) { if (t.dataset.tab !== 'history') editing = null; tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const fn = actions[t.dataset.act];
+  if (t.closest('.morebody') && !['nudgeCycle', 'roundCheckToggle', 'autoFlatToggle'].includes(t.dataset.act)) moreOpen = false;
   if (!fn || t.disabled) return;
   e.stopPropagation();
   if (cloud.readOnly && !READ_ONLY_OK.has(t.dataset.act)) return toast('View only. Ask the owner to invite you by email as an Editor.');

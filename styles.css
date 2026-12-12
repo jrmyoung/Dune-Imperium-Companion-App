@@ -504,3 +504,27 @@ input[type=text], input[type=number], input[type=date], select, textarea { backg
 .swatch.on { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(243,205,94,.4); }
 .swatch.on .sw { box-shadow: 0 0 0 3px var(--bg2), 0 0 0 5px var(--gold); }
 .clockbar { background: linear-gradient(180deg, var(--bg) 85%, rgba(106,74,65,0)); padding-bottom: 14px; }
+
+/* ---------- design pass 2: readability ---------- */
+/* Monoton only on the header and checklist heading; round + clock in bold Josefin */
+.round b.rnum { font-family: 'Josefin Sans', sans-serif; font-weight: 700; font-size: 28px; letter-spacing: .04em; line-height: 1; padding-top: 4px; }
+.drum .clock { font-family: 'Josefin Sans', sans-serif; font-weight: 700; font-size: clamp(32px, 10vw, 44px); letter-spacing: .02em; padding-top: 4px; }
+
+/* live screen: Table view + More under the main controls */
+.livebar2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; align-items: start; }
+.livebar2 > .btn { padding: 12px; }
+.moretoggle.on { border-color: var(--gold); color: var(--gold); }
+.morebody { display: grid; gap: 8px; margin-top: 10px; }
+.morebody .row { margin-top: 0 !important; }
+.morebody .newround { margin-top: 0; }
+
+/* small text: bigger and heavier so it reads on a phone lying on the table */
+.seat .vpl, .tabs button span { font-size: 12px; font-weight: 600; }
+.seat .ldr { font-size: 13px; }
+
+/* less gold: gold = act here / whose turn. Held perks go bronze-cream. */
+.perk.on { background: #6e5240; border-color: #d9bf98; color: var(--sand); box-shadow: none; }
+.qinner .perk.on { background: rgba(110,82,64,.92); }
+.seat.active { box-shadow: 0 0 0 1px rgba(243,205,94,.5), 0 0 20px -6px rgba(243,205,94,.5), inset 0 1px 0 rgba(255,255,255,.07); }
+.toast { background: #f0dfbf; color: var(--ink); }
+.toast { bottom: calc(74px + env(safe-area-inset-bottom)); width: max-content; max-width: 92vw; font-size: 14px; padding: 8px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
