@@ -699,6 +699,7 @@ function setupView() {
   </div>
   <div class="row card">
     <span class="grow">Thumper<br><span class="small muted">Calls the worm (red flash and beep) when one player holds the turn this long</span></span>
+    <button class="btn ghost" data-act="testThumper" aria-label="Hear the thumper">Hear</button>
     <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
   </div>
   <div class="row card">
@@ -756,6 +757,7 @@ function liveView() {
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[num(L.round) % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px">
     <button class="btn ghost small" data-act="nudgeCycle">Thumper: ${nudgeLabel(L.nudge)}</button>
+    <button class="btn ghost small" data-act="testThumper">Hear the thumper</button>
     <button class="btn ghost small" data-act="roundCheckToggle">Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
     <button class="btn ghost small" data-act="autoFlatToggle">Lay flat → table view: ${autoFlat ? 'On' : 'Off'}</button>
   </div>
@@ -1420,6 +1422,7 @@ const actions = {
     nudgeSeen = nudgeLevel(); hideNudge();
   },
   moreToggle() { moreOpen = !moreOpen; },
+  async testThumper() { unlockAudio(); try { await audioCtx?.resume(); } catch (_) {} beep(); },
   snooze() { nudgeSeen = nudgeLevel(); hideNudge(); },
   end() {
     const L = S.live;
@@ -1517,7 +1520,7 @@ const actions = {
 };
 
 /* ---------- events ---------- */
-const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame', 'autoFlatToggle', 'moreToggle']);
+const READ_ONLY_OK = new Set(['export', 'exportCsv', 'snooze', 'quadOn', 'quadOff', 'hubMenu', 'flip', 'joinGame', 'leaveGame', 'autoFlatToggle', 'moreToggle', 'testThumper']);
 document.addEventListener('click', async e => {
   if (S.live) unlockAudio();
   if (S.live || e.target.closest?.("[data-act=start],[data-act=joinGame]")) askTilt();
@@ -1692,18 +1695,58 @@ function unlockAudio() {
     if (audioCtx.state === 'suspended') audioCtx.resume();
   } catch (_) { audioCtx = null; }
 }
+// The Thumper: an original synthesized thumper (deep pitched-down impacts with a
+// mechanical clank), about 3.5 s. Harmonics come from soft clipping so it still
+// carries on small phone/tablet speakers that can't play the low fundamental.
 function beep() {
   try {
     if (!audioCtx || audioCtx.state !== 'running') return;
-    [0, 0.18].forEach((t, k) => {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.frequency.value = k ? 660 : 880;
-      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t + 0.16);
-      o.connect(g).connect(audioCtx.destination);
-      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.18);
-    });
+    const ac = audioCtx, t0 = ac.currentTime + 0.02;
+    const out = ac.createGain(); out.gain.value = 0.9;
+    const shaper = ac.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let k = 0; k < 1024; k++) { const x = k / 512 - 1; curve[k] = Math.tanh(2.6 * x); }
+    shaper.curve = curve;
+    shaper.connect(out).connect(ac.destination);
+    let noiseBuf = null;
+    const noise = () => {
+      if (!noiseBuf) {
+        noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.4, ac.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1;
+      }
+      const n = ac.createBufferSource(); n.buffer = noiseBuf; return n;
+    };
+    const env = (g, at, peak, decay) => {
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+    };
+    const thump = (at, strength) => {
+      // body: pitch drops from 140 Hz to 42 Hz
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(140, at);
+      o.frequency.exponentialRampToValueAtTime(42, at + 0.28);
+      env(g, at, 0.95 * strength, 0.5);
+      o.connect(g).connect(shaper); o.start(at); o.stop(at + 0.55);
+      // sand: low rumble of filtered noise
+      const n = noise(), lp = ac.createBiquadFilter(), gn = ac.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 320;
+      env(gn, at, 0.7 * strength, 0.35);
+      n.connect(lp).connect(gn).connect(shaper); n.start(at); n.stop(at + 0.4);
+      // mechanism: short metallic clank
+      const c = noise(), bp = ac.createBiquadFilter(), gc = ac.createGain();
+      bp.type = 'bandpass'; bp.frequency.value = 2300; bp.Q.value = 9;
+      env(gc, at, 0.35 * strength, 0.07);
+      c.connect(bp).connect(gc).connect(out); c.start(at); c.stop(at + 0.1);
+    };
+    // thoom-thoom ... thoom-thoom ... a heavy double pulse, repeated
+    for (let r = 0; r < 4; r++) {
+      const at = t0 + r * 0.9;
+      thump(at, 1);
+      thump(at + 0.26, 0.7);
+    }
   } catch (_) { /* no sound: the flash still shows */ }
 }
 // How many full nudge intervals the current turn has run (0 = none yet).
