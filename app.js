@@ -928,11 +928,21 @@ function endView() {
 
 /* ----- stats ----- */
 function computeStats() {
-  const P = new Map(S.players.map(p => [p.id, { p, wins: 0, games: 0, vp: 0, turnMs: 0, turns: 0 }]));
-  const Ld = new Map(S.leaders.map(l => [l.id, { l, wins: 0, games: 0, vp: 0 }]));
+  const P = new Map(S.players.map(p => [p.id, { p, wins: 0, games: 0, vp: 0, vpGames: 0, turnMs: 0, turns: 0 }]));
+  const Ld = new Map(S.leaders.map(l => [l.id, { l, wins: 0, games: 0, vp: 0, extraWins: 0 }]));
   let totalMs = 0, longest = null, closest = null, blowout = null;
 
   for (const g of S.games) {
+    if (g.winOnly) {
+      // Result-only game (winner + who played): counts toward wins, games played
+      // and win %, but not VP, time or leader picks (only the winner's leader is known).
+      g.seats.forEach((s, i) => {
+        const won = i === g.winner, ps = P.get(s.playerId), ls = Ld.get(s.leaderId);
+        if (ps) { ps.games++; if (won) ps.wins++; }
+        if (ls && won) ls.extraWins++;
+      });
+      continue;
+    }
     totalMs += g.durationMs;
     if (!longest || g.durationMs > longest.durationMs) longest = g;
     const sorted = g.seats.map(s => num(s.vp)).sort((a, b) => b - a);
@@ -944,7 +954,7 @@ function computeStats() {
     g.seats.forEach((s, i) => {
       const won = i === g.winner;
       const ps = P.get(s.playerId), ls = Ld.get(s.leaderId);
-      if (ps) { ps.games++; ps.vp += num(s.vp); ps.turnMs += s.turnMs || 0; ps.turns += s.turns || 0; if (won) ps.wins++; }
+      if (ps) { ps.games++; ps.vpGames++; ps.vp += num(s.vp); ps.turnMs += s.turnMs || 0; ps.turns += s.turns || 0; if (won) ps.wins++; }
       if (ls) { ls.games++; ls.vp += num(s.vp); if (won) ls.wins++; }
     });
   }
@@ -1014,7 +1024,7 @@ function statsView() {
   const rs = S.games.filter(g => g.roundsTracked && num(g.rounds) > 0);
   const players = st.P.map(x => ({ ...x, total: x.wins + (x.p.legacyWins || 0) }))
     .sort((a, b) => b.total - a.total || b.wins - a.wins || a.p.name.localeCompare(b.p.name));
-  const leaders = st.L.map(x => ({ ...x, total: x.wins + (x.l.legacyWins || 0) }))
+  const leaders = st.L.map(x => ({ ...x, total: x.wins + x.extraWins + (x.l.legacyWins || 0) }))
     .filter(x => x.total || x.games)
     .sort((a, b) => b.total - a.total || b.games - a.games);
   const maxP = Math.max(1, ...players.map(x => x.total));
@@ -1035,7 +1045,7 @@ function statsView() {
   <div class="kpis">
     <div class="kpi"><div class="v">${n}</div><div class="l">Games logged</div></div>
     <div class="kpi"><div class="v">${dur(st.totalMs)}</div><div class="l">Time on Arrakis</div></div>
-    <div class="kpi"><div class="v">${n ? dur(st.totalMs / n) : '—'}</div><div class="l">Avg game</div></div>
+    <div class="kpi"><div class="v">${S.games.some(g => !g.winOnly) ? dur(st.totalMs / S.games.filter(g => !g.winOnly).length) : '—'}</div><div class="l">Avg game</div></div>
     <div class="kpi"><div class="v">${players.reduce((a, x) => a + x.total, 0)}</div><div class="l">Wins all-time</div></div>
     <div class="kpi"><div class="v">${rs.length ? (rs.reduce((a, g) => a + num(g.rounds), 0) / rs.length).toFixed(1) : '—'}</div><div class="l">Avg final round${rs.length ? ` · ${rs.length} game${rs.length === 1 ? '' : 's'}` : ' · from next game'}</div></div>
     <div class="kpi"><div class="v">${rs.length ? clock(rs.reduce((a, g) => a + g.durationMs, 0) / rs.reduce((a, g) => a + num(g.rounds), 0)) : '—'}</div><div class="l">Avg round length</div></div>
@@ -1054,10 +1064,10 @@ function statsView() {
         <td><b>${x.total}</b></td>
         <td>${x.games || '—'}</td>
         <td>${pct(x.wins, x.games)}</td>
-        <td>${x.games ? (x.vp / x.games).toFixed(1) : '—'}</td>
+        <td>${x.vpGames ? (x.vp / x.vpGames).toFixed(1) : '—'}</td>
       </tr>`).join('')}
     </table>
-    <p class="small muted">Wins include legacy wins from before the app. Played / Win % / Avg VP only count logged games.</p>
+    <p class="small muted">Wins include legacy wins from before the app. Played / Win % count logged games, including result-only ones; Avg VP skips those.</p>
   </div>
 
   <h2>Leaders</h2>
@@ -1130,6 +1140,21 @@ function historyView() {
   if (!S.games.length) return `<div class="empty">No games logged yet. Go play.</div>`;
   return S.games.slice().reverse().map(g => {
     const w = g.seats[g.winner];
+    if (g.winOnly) return `
+    <details class="game">
+      <summary>
+        <div class="row"><span class="ttl grow">${esc(pName(w?.playerId))}${w?.leaderId ? ` <span class="muted">as ${esc(lName(w.leaderId))}</span>` : ''}</span><span class="small muted">Result only</span></div>
+        <div class="small muted">${g.dateUnknown ? 'Date unknown' : dateStr(g.endedAt)} · ${g.seats.length} players · beat ${g.seats.filter((_, i) => i !== g.winner).map(x => esc(pName(x.playerId))).join(', ')}</div>
+      </summary>
+      <div class="body">
+        <p class="small muted">Logged for win rates only: no scores, times or turn order.</p>
+        ${g.notes ? `<p>“${esc(g.notes)}”</p>` : ''}
+        <div class="row">
+          <button class="btn ghost small" data-act="editGame" data-id="${esc(g.id)}">Edit</button>
+          <button class="btn ghost small" data-act="deleteGame" data-id="${esc(g.id)}">Delete game</button>
+        </div>
+      </div>
+    </details>`;
     const ranked = rankSeats(g.seats);
     return `
     <details class="game">
