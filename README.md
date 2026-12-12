@@ -83,3 +83,18 @@ To let someone record games, invite their email as an **Editor** from the Share 
 Self-hosted, data lives in the browser's localStorage on **one device**. Pick one phone as the official scorekeeper,
 and use **Roster → Export backup** now and then so nothing is lost if that phone dies.
 If everyone needs to see live stats on their own phone, the next step is a small shared backend (e.g. Supabase or Firebase).
+
+## Self-hosting with Docker
+
+```sh
+git clone https://github.com/jrmyoung/Dune-Imperium-Companion-App.git
+cd Dune-Imperium-Companion-App
+docker build -t arrakis-ledger .
+docker run -d --name arrakis-ledger --restart unless-stopped -p 8080:80 arrakis-ledger
+```
+
+Open `http://<server-ip>:8080`. For "Add to Home Screen", screen wake lock and the tilt sensor,
+phones need HTTPS: put it behind Caddy, a Cloudflare Tunnel or Tailscale Serve.
+
+Self-hosted, the app has no shared database: each phone keeps its own games in the browser.
+Use Settings → Export backup / Import backup to move data between phones.
