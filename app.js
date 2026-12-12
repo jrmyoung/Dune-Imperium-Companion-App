@@ -428,6 +428,31 @@ function ask(msg, { ok = 'OK', danger = false, input = false, placeholder = '' }
   });
 }
 
+function perkDialog(title, cur, maxR) {
+  return new Promise(resolve => {
+    const m = document.getElementById('modal');
+    let r = Math.min(Math.max(1, cur || 1), maxR);
+    const draw = () => {
+      m.innerHTML = `<div class="sheet perkdlg" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <p>${esc(title)}</p>
+        <div class="small muted" style="text-align:center">Taken in round</div>
+        <div class="stepper"><button class="btn" data-p="dn" ${r <= 1 ? 'disabled' : ''} aria-label="Earlier round">−</button><b>${roman(r)}</b><button class="btn" data-p="up" ${r >= maxR ? 'disabled' : ''} aria-label="Later round">+</button></div>
+        <button class="btn primary big" data-p="ok">Save</button>
+        <div class="row"><button class="btn danger grow" data-p="remove">Remove</button><button class="btn ghost grow" data-p="cancel">Cancel</button></div>
+      </div>`;
+    };
+    draw(); m.classList.add('show');
+    m.onclick = e => {
+      const b = e.target.closest('[data-p]');
+      if (!b && e.target !== m) return;
+      const a = b ? b.dataset.p : 'cancel';
+      if (a === 'up' || a === 'dn') { r = Math.min(maxR, Math.max(1, r + (a === 'up' ? 1 : -1))); draw(); return; }
+      m.classList.remove('show'); m.innerHTML = ''; m.onclick = null;
+      resolve(a === 'ok' ? r : a === 'remove' ? 'remove' : null);
+    };
+  });
+}
+
 function pickColorDialog(who, cur, others) {
   return new Promise(resolve => {
     const m = document.getElementById('modal');
@@ -1358,16 +1383,12 @@ const actions = {
     if (!rec) return toast('Nothing to undo yet.');
     L.hist = hist.slice(0, -1);
     if ((L.active ?? null) !== rec.t) return toast('The turn changed on another phone. Nothing undone.');
-    const toT = rec.t == null ? L.table : L.seats[rec.t].turn;
-    const fromT = rec.f == null ? L.table : L.seats[rec.f].turn;
-    tStop(toT);
-    const moved = Math.max(0, toT.acc - num(rec.fa));
-    toT.acc -= moved; fromT.acc += moved;           // time since the switch goes back
+    tStop(curTimer(L));                              // time already counted stays where it is
     if (rec.inc && rec.t != null) { const x = L.seats[rec.t]; x.turns = Math.max(0, num(x.turns) - 1); x.rturns = Math.max(0, rTurns(x) - 1); }
     L.active = rec.f; L.lastActive = rec.la; L.turnStartAcc = rec.ts;
     if (liveRunning()) tStart(curTimer(L));
     const who = rec.f == null ? 'Parley' : `${pName(L.seats[rec.f].playerId)}'s turn`;
-    toast(`Undone: back to ${who}${moved >= 1000 ? ` (${clock(moved)} handed back)` : ''}`);
+    toast(`Undone: back to ${who}`);
     buzz();
   },
   next() {
@@ -1430,8 +1451,14 @@ const actions = {
     const L = S.live, s = L?.seats[i];
     if (!s) return;
     const [, ico, name] = PERKS.find(p => p[0] === k);
-    if (perkVal(s[k]) !== null) { s[k] = null; toast(`${pName(s.playerId)}: ${name} removed`); }
-    else { s[k] = num(L.round) || 1; buzz(30); toast(`${ico} ${pName(s.playerId)} takes the ${name} (round ${s[k]})`); }
+    if (perkVal(s[k]) === null) { s[k] = num(L.round) || 1; buzz(30); toast(`${pName(s.playerId)} takes the ${name} (round ${s[k]})`); return; }
+    // already held: fix the round it was taken in, or remove it
+    return perkDialog(`${pName(s.playerId)} · ${name}`, perkVal(s[k]), Math.max(num(L.round), perkVal(s[k]), 1)).then(r => {
+      if (r == null || !S.live || S.live.seats[i] !== s) return;
+      if (r === 'remove') { s[k] = null; toast(`${pName(s.playerId)}: ${name} removed`); }
+      else { s[k] = r; toast(`${pName(s.playerId)}: ${name} taken in round ${r}`); }
+      save(); render();
+    });
   },
   quadOn() {
     quadPref = 'on'; hubOpen = false;

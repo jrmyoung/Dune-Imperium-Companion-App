@@ -595,3 +595,8 @@ input[type=text], input[type=number], input[type=date], select, textarea { backg
 .seat.active .perk.on { background: #6e5240; }
 .seats:not(.parley) .seat:not(.active) { filter: saturate(.55) brightness(.75); transition: filter .25s; }
 .seats:not(.parley) .seat:not(.active) .tbig { color: var(--dim); }
+.perkdlg p { text-align: center; letter-spacing: .12em; text-transform: uppercase; font-size: 14px; }
+.stepper { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; gap: 10px; }
+.stepper .btn { height: 52px; font-size: 22px; padding: 0; }
+.stepper b { text-align: center; font-size: 34px; color: var(--gold); }
+.seat .vpl { white-space: normal; overflow: visible; letter-spacing: .08em; line-height: 1.3; }
