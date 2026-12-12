@@ -816,7 +816,7 @@ function quadView() {
     : `${top.length ? `<div class="qrow qtop" style="--n:${top.length}">${top.map(quadCard).join('')}</div>` : ''}
     <div class="qrow qbottom" style="--n:${bottom.length}">${bottom.map(quadCard).join('')}</div>`;
   return `
-  <div class="quad ${side ? 'side' : ''} ${faceFlip ? 'flip' : ''}">
+  <div class="quad ${side ? 'side' : ''} ${faceFlip ? 'flip' : ''} ${L.active == null ? 'parley' : ''}">
     ${cards}
     <div class="hub ${hubOpen ? 'open' : ''}">
       <div class="hubmain">

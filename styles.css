@@ -562,3 +562,20 @@ input[type=text], input[type=number], input[type=date], select, textarea { backg
 @media (min-width: 900px) and (orientation: landscape) {
   .seat .tbig { font-size: clamp(52px, min(11vh, 6.4vw), 120px); }
 }
+
+/* ---------- table view: make the active player unmistakable ---------- */
+/* active card: player-colour wash over the art, thicker colour border and glow */
+.qcard.active .qshade {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--c) 55%, transparent) 0%, color-mix(in srgb, var(--c) 30%, transparent) 50%, color-mix(in srgb, var(--c) 55%, transparent) 100%),
+    linear-gradient(180deg, rgba(36,22,18,.55) 0%, rgba(36,22,18,.2) 45%, rgba(36,22,18,.6) 100%);
+}
+.qcard.active { border-width: 5px; border-color: var(--c); box-shadow: 0 0 0 3px var(--c), 0 0 34px 4px color-mix(in srgb, var(--c) 70%, transparent); }
+.qcard.active .qtime > span { color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.7), 0 0 2px #000; }
+.qcard.active .qflag { color: #fff; text-shadow: 0 1px 6px #000; }
+/* everyone else steps back */
+.qcard:not(.active) { filter: saturate(.55) brightness(.72); transition: filter .25s; }
+.qcard:not(.active) .qtime > span { color: var(--dim); }
+/* during Parley nobody is active: don't dim the whole table */
+.quad.parley .qcard:not(.active) { filter: none; }
+.quad.parley .qcard:not(.active) .qtime > span { color: var(--sand); }
