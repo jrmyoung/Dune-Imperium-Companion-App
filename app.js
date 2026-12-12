@@ -1711,7 +1711,10 @@ function beep() {
     for (let k = 0; k < 1024; k++) curve[k] = Math.tanh(2.2 * (k / 512 - 1));
     shaper.curve = curve;
     const master = ac.createGain(); master.gain.value = 0.95;
-    comp.connect(shaper).connect(master).connect(ac.destination);
+    // darker master: low-shelf boost + top end rolled off
+    const shelf = filt0('lowshelf', 140); shelf.gain.value = 7;
+    const dark = filt0('lowpass', 3200);
+    comp.connect(shelf).connect(shaper).connect(dark).connect(master).connect(ac.destination);
     const nbuf = ac.createBuffer(1, sr, sr), nd = nbuf.getChannelData(0);
     for (let k = 0; k < nd.length; k++) nd[k] = rnd() * 2 - 1;
     const noise = (at, dur, filters, g) => {
@@ -1719,6 +1722,7 @@ function beep() {
       let node = n; for (const f of filters) { node.connect(f); node = f; }
       node.connect(g).connect(comp); n.start(at, rnd() * 0.5); n.stop(at + dur + 0.05);
     };
+    function filt0(type, f) { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; return b; }
     const filt = (type, f, q = 1) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
     const hit = (g, at, peak, decay, attack = 0.004) => {
       g.gain.setValueAtTime(0.0001, at);
@@ -1732,35 +1736,36 @@ function beep() {
     };
     const pulse = (at, s) => {
       // 1 heartbeat: deep thud
-      tone(at, 75, 38, 0.16, 0.32, 0.9 * s);
+      tone(at, 55, 27, 0.22, 0.55, 1.0 * s);
+      tone(at, 44, 31, 0.4, 0.8, 0.6 * s); // sub body
       // 2 basketball pitched down: hollow boom with inharmonic body modes
-      tone(at + 0.004, 160, 82, 0.09, 0.45, 0.45 * s);
-      tone(at + 0.004, 251, 131, 0.09, 0.3, 0.18 * s, 'triangle');
+      tone(at + 0.004, 110, 50, 0.12, 0.6, 0.5 * s);
+      tone(at + 0.004, 170, 82, 0.12, 0.4, 0.2 * s, 'triangle');
       // 6 shower door close: hard clunk with a short metallic ring
-      { const g = ac.createGain(); hit(g, at, 0.5 * s, 0.09, 0.002); noise(at, 0.1, [filt('bandpass', 1100, 1.4)], g); }
-      [640, 1170, 1890].forEach((f, k) => tone(at, f, f * 0.985, 0.12, 0.14 - k * 0.03, 0.06 * s, 'triangle'));
+      { const g = ac.createGain(); hit(g, at, 0.5 * s, 0.09, 0.002); noise(at, 0.12, [filt('bandpass', 480, 1.4)], g); }
+      [310, 570, 920].forEach((f, k) => tone(at, f, f * 0.98, 0.14, 0.18 - k * 0.04, 0.05 * s, 'triangle'));
       // 4 hairbrush pitched down: gritty bristle scrape just after the hit
       { const g = ac.createGain(); g.gain.setValueAtTime(0.0001, at + 0.02);
         for (let k = 0; k < 9; k++) { const t = at + 0.03 + k * 0.016; g.gain.setValueAtTime(0.28 * s * (1 - k / 10), t); g.gain.setValueAtTime(0.02, t + 0.008); }
         g.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
-        noise(at, 0.25, [filt('lowpass', 900), filt('peaking', 420, 2)], g); }
+        noise(at, 0.25, [filt('lowpass', 480), filt('peaking', 210, 2)], g); }
       // 5 breakfast rustle: tiny random crackles
-      for (let k = 0; k < 14; k++) { const t = at + 0.02 + rnd() * 0.25, g = ac.createGain(); hit(g, t, (0.05 + rnd() * 0.08) * s, 0.012, 0.001); noise(t, 0.02, [filt('bandpass', 2500 + rnd() * 2500, 3)], g); }
+      for (let k = 0; k < 14; k++) { const t = at + 0.02 + rnd() * 0.25, g = ac.createGain(); hit(g, t, (0.03 + rnd() * 0.05) * s, 0.014, 0.001); noise(t, 0.02, [filt('bandpass', 1100 + rnd() * 1200, 3)], g); }
       // 8 sand: soft hiss blooming from the impact
-      { const g = ac.createGain(); hit(g, at, 0.12 * s, 0.6, 0.03); noise(at, 0.65, [filt('bandpass', 4200, 0.7)], g); }
+      { const g = ac.createGain(); hit(g, at, 0.08 * s, 0.7, 0.03); noise(at, 0.75, [filt('bandpass', 1700, 0.7)], g); }
     };
     const pattern = [];
-    for (let r = 0; r < 4; r++) pattern.push([T + 0.45 + r * 0.95, 1], [T + 0.45 + r * 0.95 + 0.27, 0.72]);
+    for (let r = 0; r < 4; r++) pattern.push([T + 0.45 + r * 1.05, 1], [T + 0.45 + r * 1.05 + 0.3, 0.75]);
     pattern.forEach(([at, st], k) => {
       pulse(at, st);
       if (k % 2 === 0) {
         // 3 noise uplift: rising whoosh into the first hit of each pair
         const g = ac.createGain(), bp = filt('bandpass', 300, 1.2);
-        g.gain.setValueAtTime(0.0001, at - 0.4); g.gain.exponentialRampToValueAtTime(0.16, at - 0.01); g.gain.setValueAtTime(0.0001, at);
-        bp.frequency.setValueAtTime(300, at - 0.4); bp.frequency.exponentialRampToValueAtTime(2400, at);
+        g.gain.setValueAtTime(0.0001, at - 0.4); g.gain.exponentialRampToValueAtTime(0.13, at - 0.01); g.gain.setValueAtTime(0.0001, at);
+        bp.frequency.setValueAtTime(140, at - 0.4); bp.frequency.exponentialRampToValueAtTime(1100, at);
         noise(at - 0.4, 0.42, [bp], g);
         // 7 pepper grinder: ratchet clicks winding up before the hit
-        for (let c = 0; c < 7; c++) { const t = at - 0.3 + c * 0.034, gc = ac.createGain(); hit(gc, t, 0.07 + c * 0.012, 0.014, 0.001); noise(t, 0.02, [filt('bandpass', 2800, 6)], gc); }
+        for (let c = 0; c < 7; c++) { const t = at - 0.3 + c * 0.034, gc = ac.createGain(); hit(gc, t, 0.07 + c * 0.012, 0.014, 0.001); noise(t, 0.02, [filt('bandpass', 1300, 6)], gc); }
       }
     });
   } catch (_) { /* no sound: the flash still shows */ }
