@@ -511,10 +511,17 @@ function curTimer(L) {
   return L.active != null ? L.seats[L.active].turn : L.table;
 }
 
+// Turn history for Undo: each switch remembers who had the clock before, so the
+// time spent since can be handed back and the extra turn removed.
+function pushHist(L, rec) {
+  L.hist = [...(Array.isArray(L.hist) ? L.hist : []), rec].slice(-15);
+}
+
 function setActive(i) {
   const L = S.live;
   if (L.active === i) return;
   tStop(curTimer(L));
+  pushHist(L, { f: L.active ?? null, t: i, fa: L.seats[i].turn.acc, inc: 1, la: L.lastActive ?? null, ts: L.turnStartAcc ?? null });
   L.active = i;
   L.seats[i].turns++;
   L.turnStartAcc = tRead(L.seats[i].turn);
@@ -525,6 +532,7 @@ function setTableTime() {
   const L = S.live;
   if (L.active == null) return;
   tStop(curTimer(L));
+  pushHist(L, { f: L.active, t: null, fa: L.table.acc, inc: 0, la: L.lastActive ?? null, ts: L.turnStartAcc ?? null });
   L.lastActive = L.active;
   L.active = null;
   if (liveRunning()) tStart(curTimer(L));
@@ -749,6 +757,7 @@ function liveView() {
     <button class="btn danger" data-act="end">End</button>
   </div>
   <div class="livebar2">
+    <button class="btn ghost" data-act="undoTurn" ${(S.live.hist || []).length ? '' : 'disabled'} aria-label="Undo the last turn change">↶ Undo</button>
     <button class="btn ghost" data-act="quadOn">Table view</button>
     <button class="btn ghost moretoggle ${moreOpen ? 'on' : ''}" data-act="moreToggle" aria-expanded="${moreOpen}">${moreOpen ? 'Less ▴' : 'More ▾'}</button>
   </div>
@@ -828,6 +837,7 @@ function quadView() {
       </div>
       ${hubOpen ? `
       <div class="hubmenu">
+        <button class="btn" data-act="undoTurn">↶ Undo turn</button>
         <button class="btn" data-act="pause">${liveRunning() ? 'Pause' : '▶ Resume'}</button>
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
         <button class="btn" data-act="nudgeCycle">Thumper ${nudgeLabel(L.nudge)}</button>
@@ -1336,6 +1346,25 @@ const actions = {
   },
   setActive({ i }) { setActive(+i); buzz(); },
   tableTime() { setTableTime(); buzz(); },
+  undoTurn() {
+    const L = S.live;
+    const hist = Array.isArray(L.hist) ? L.hist : [];
+    const rec = hist[hist.length - 1];
+    if (!rec) return toast('Nothing to undo yet.');
+    L.hist = hist.slice(0, -1);
+    if ((L.active ?? null) !== rec.t) return toast('The turn changed on another phone. Nothing undone.');
+    const toT = rec.t == null ? L.table : L.seats[rec.t].turn;
+    const fromT = rec.f == null ? L.table : L.seats[rec.f].turn;
+    tStop(toT);
+    const moved = Math.max(0, toT.acc - num(rec.fa));
+    toT.acc -= moved; fromT.acc += moved;           // time since the switch goes back
+    if (rec.inc && rec.t != null) L.seats[rec.t].turns = Math.max(0, num(L.seats[rec.t].turns) - 1);
+    L.active = rec.f; L.lastActive = rec.la; L.turnStartAcc = rec.ts;
+    if (liveRunning()) tStart(curTimer(L));
+    const who = rec.f == null ? 'Parley' : `${pName(L.seats[rec.f].playerId)}'s turn`;
+    toast(`Undone: back to ${who}${moved >= 1000 ? ` (${clock(moved)} handed back)` : ''}`);
+    buzz();
+  },
   next() {
     const L = S.live;
     const n = L.seats.length;
@@ -1357,7 +1386,7 @@ const actions = {
       if (!r) { // "Not yet": hand the turn back if nobody else moved it
         const L = S.live;
         if (prev != null && L.active == null) { // resume their turn without counting a new one
-          tStop(curTimer(L)); L.active = prev; if (liveRunning()) tStart(curTimer(L));
+          tStop(curTimer(L)); L.active = prev; if (Array.isArray(L.hist)) L.hist = L.hist.slice(0, -1); if (liveRunning()) tStart(curTimer(L));
         }
         return;
       }
