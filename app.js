@@ -11,7 +11,7 @@ const COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow'];
 const colorIdx = (s, i) => Number.isInteger(s?.color) && SEAT_COLORS[s.color] ? s.color : i % SEAT_COLORS.length;
 const seatColor = (s, i) => SEAT_COLORS[colorIdx(s, i)];
 // Swordmaster and High Council: stored per seat as the round they were gained (null = never).
-const PERKS = [['sm', '🗡', 'Swordmaster', 'Sword'], ['hc', '🏛', 'High Council', 'Council']];
+const PERKS = [['sm', '', 'Swordmaster', 'Sword'], ['hc', '', 'High Council', 'Council']];
 const perkVal = v => (v === null || v === undefined || v === '' || v === false) ? null : Math.max(0, parseInt(v, 10) || 0);
 
 // Leader pictures: an uploaded asset id (shared ledger) or a small data: URL (this browser only).
@@ -371,10 +371,10 @@ function roundChecklist(L) {
   const next = num(L.round) + 1;
   const first = pName(L.seats[(next - 1) % L.seats.length].playerId);
   const steps = [
-    ['⚔️', 'Combat resolved', 'Rewards paid, troops in the conflict back to supply.'],
-    ['🪱', 'Makers: +1 spice', 'On each maker space with no Agent: Imperial Basin, Hagga Basin, Deep Desert.'],
-    ['↩️', 'Recall Agents', `Pass the First Player marker to ${first}.`],
-    ['🃏', `Round ${next}: reveal the next Conflict card`, 'Everyone draws 5 cards.'],
+    ['I', 'Combat resolved', 'Rewards paid, troops in the conflict back to supply.'],
+    ['II', 'Makers: +1 spice', 'On each maker space with no Agent: Imperial Basin, Hagga Basin, Deep Desert.'],
+    ['III', 'Recall Agents', `Pass the First Player marker to ${first}.`],
+    ['IV', `Round ${next}: reveal the next Conflict card`, 'Everyone draws 5 cards.'],
   ];
   return new Promise(resolve => {
     const m = document.getElementById('modal');
@@ -427,6 +427,27 @@ function ask(msg, { ok = 'OK', danger = false, input = false, placeholder = '' }
   });
 }
 
+function pickColorDialog(who, cur, others) {
+  return new Promise(resolve => {
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="sheet colorpick" role="dialog" aria-modal="true" aria-label="Choose a colour">
+      <p>${esc(who)}'s colour</p>
+      <div class="swatches">${SEAT_COLORS.map((c, k) => {
+        const owner = others.find(x => x && x.color === k);
+        return `<button class="swatch ${k === cur ? 'on' : ''}" data-k="${k}" style="--c:${c}"><span class="sw"></span><b>${COLOR_NAMES[k]}</b><small>${k === cur ? 'current' : owner ? 'swap with ' + esc(pName(owner.playerId)) : 'free'}</small></button>`;
+      }).join('')}</div>
+      <button class="btn ghost" data-k="">Cancel</button>
+    </div>`;
+    m.classList.add('show');
+    m.onclick = e => {
+      const b = e.target.closest('[data-k]');
+      if (!b && e.target !== m) return;
+      m.classList.remove('show'); m.innerHTML = ''; m.onclick = null;
+      resolve(b && b.dataset.k !== '' ? +b.dataset.k : null);
+    };
+  });
+}
+
 const player = id => S.players.find(p => p.id === id);
 const leader = id => S.leaders.find(l => l.id === id);
 const pName = id => player(id)?.name ?? '—';
@@ -447,7 +468,7 @@ function dur(ms) {
   return `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
 }
 const dateStr = ts => new Date(ts).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-const trophies = n => n > 0 ? '🏆'.repeat(Math.min(n, 12)) + (n > 12 ? ` ×${n}` : '') : '😢';
+const trophies = n => n > 0 ? '✦'.repeat(Math.min(n, 12)) + (n > 12 ? ` ×${n}` : '') : '';
 const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '—';
 const num = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
 
@@ -585,7 +606,7 @@ function render() {
 function banner() {
   if (cloud.status === 'connecting') return `<div class="banner">Connecting to the ledger…</div>`;
   if (cloud.status === 'cloud' && cloud.slow) return `<div class="banner warn">Can't reach the shared ledger right now. What you see may be out of date.</div>`;
-  if (cloud.status === 'cloud' && cloud.readOnly) return `<div class="banner">👀 View only: you can watch games and browse stats. To record games, sign in and ask the owner to invite your email as an <b>Editor</b>.</div>`;
+  if (cloud.status === 'cloud' && cloud.readOnly) return `<div class="banner">View only: you can watch games and browse stats. To record games, sign in and ask the owner to invite your email as an <b>Editor</b>.</div>`;
   if (RT && cloud.status === 'local') return `<div class="banner warn">Not connected to the shared ledger. Anything recorded stays in this browser only.</div>`;
   return '';
 }
@@ -610,12 +631,12 @@ function lobbyView() {
     <div class="card gcard">
       <div class="row">
         <b class="grow">Table ${k + 1}</b>
-        <span class="small muted">${L.ending ? 'Finishing up · ' : L.manual ? 'Logging · ' : `R${num(L.round)} · `}<span id="gclock-${esc(id)}">${clock(tRead(L.clock))}</span>${L.clock?.since ? '' : ' ⏸'}</span>
+        <span class="small muted">${L.ending ? 'Finishing up · ' : L.manual ? 'Logging · ' : `R${num(L.round)} · `}<span id="gclock-${esc(id)}">${clock(tRead(L.clock))}</span>${L.clock?.since ? '' : ' '}</span>
       </div>
       <div class="gplayers">${L.seats.map((x, i) => `<span class="gp ${L.active === i ? 'on' : ''}" style="--c:${seatColor(x, i)}">${esc(pName(x.playerId))}</span>`).join('')}</div>
       ${idle > 864e5 ? `<div class="small warnline">No activity for ${Math.floor(idle / 36e5)}h. Probably abandoned.</div>` : ''}
       <div class="row">
-        <button class="btn primary grow" data-act="joinGame" data-id="${esc(id)}">${cloud.readOnly ? '👀 Watch' : 'Open'}</button>
+        <button class="btn primary grow" data-act="joinGame" data-id="${esc(id)}">${cloud.readOnly ? 'Watch' : 'Open'}</button>
         <button class="btn ghost" data-act="discardGame" data-id="${esc(id)}">Discard</button>
       </div>
     </div>`;
@@ -660,7 +681,7 @@ function setupView() {
     ${st.seats.map((s, i) => `
       <div class="seat-setup" style="--c:${seatColor(s, i)}" data-i="${i}">
         <button class="handle" data-drag aria-label="Drag to reorder">☰</button>
-        <button class="dot" data-act="cycleColor" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change" title="${COLOR_NAMES[colorIdx(s, i)]}"></button>
+        <button class="dot" data-act="pickColor" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change" title="${COLOR_NAMES[colorIdx(s, i)]}"></button>
         <div class="row">
           <b style="min-width:64px">${esc(pName(s.playerId))}</b>
           <select class="grow" data-change="seatLeader" data-i="${i}">${leaderOpts(s.leaderId)}</select>
@@ -671,22 +692,22 @@ function setupView() {
       </div>`).join('')}
     </div>
     <div class="row" style="margin-top:12px">
-      <button class="btn ghost" data-act="randLeaders">🎲 Random leaders</button>
-      <button class="btn ghost" data-act="shuffleSeats">🔀 Shuffle seats</button>
+      <button class="btn ghost" data-act="randLeaders">Random leaders</button>
+      <button class="btn ghost" data-act="shuffleSeats">Shuffle seats</button>
     </div>
   </div>
   <div class="row card">
-    <span class="grow">⏰ Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
+    <span class="grow">Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
     <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
   </div>
   <div class="row card">
-    <span class="grow">🧾 End-of-round checklist<br><span class="small muted">Makers spice, recall, first player: shown on New round</span></span>
+    <span class="grow">End-of-round checklist<br><span class="small muted">Makers spice, recall, first player: shown on New round</span></span>
     <button class="btn" data-act="roundCheckToggle">${st.roundCheck !== false ? 'On' : 'Off'}</button>
   </div>
-  <button class="btn primary big" data-act="start" ${ready ? '' : 'disabled'}>Start game ⏳</button>
+  <button class="btn primary big" data-act="start" ${ready ? '' : 'disabled'}>Start game </button>
   <p class="small muted" style="text-align:center">${ready ? '' : 'Every seat needs a leader.'}</p>
   <button class="btn ghost big" data-act="manual" ${ready ? '' : 'disabled'}>Log a finished game (no timer)</button>
-  ` : `<div class="empty"><div class="e">🏜️</div>Tap the players at the table to begin.</div>`}`;
+  ` : `<div class="empty">Tap the players at the table to begin.</div>`}`;
 }
 
 /* ----- live table ----- */
@@ -699,7 +720,7 @@ function liveView() {
       <div class="ctl"><button class="mini" data-act="round-" aria-label="Undo a round (correction)" title="Correct the round number">−</button><b class="rnum">${roman(L.round)}</b><button class="mini" data-act="newRound" aria-label="New round">+</button></div>
     </div>
     <div class="drum"><div class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</div></div>
-    <div class="pausebox"><button class="btn ${liveRunning() ? '' : 'primary'}" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button></div>
+    <div class="pausebox"><button class="btn ${liveRunning() ? '' : 'primary'}" data-act="pause">${liveRunning() ? 'Pause' : '▶ Resume'}</button></div>
   </div>
   <div class="seats n${L.seats.length}">
     ${L.seats.map((s, i) => `
@@ -722,26 +743,26 @@ function liveView() {
   </div>
   <div class="livebar">
     <button class="btn primary" data-act="next">Next turn ▶</button>
-    <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime">⚔️ Table<span class="tt" id="table-time">0:00</span></button>
+    <button class="btn table ${L.active == null ? 'on' : ''}" data-act="tableTime"><span>Parley</span><span class="tt" id="table-time">0:00</span></button>
     <button class="btn danger" data-act="end">End</button>
   </div>
-  <button class="btn ghost newround" data-act="quadOn">⛶ Table view (landscape quadrants)</button>
+  <button class="btn ghost newround" data-act="quadOn">Table view</button>
   <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[num(L.round) % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px">
-    <button class="btn ghost small" data-act="nudgeCycle">⏰ Nudge: ${nudgeLabel(L.nudge)}</button>
-    <button class="btn ghost small" data-act="roundCheckToggle">🧾 Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
-    <button class="btn ghost small" data-act="autoFlatToggle">📱 Lay flat → table view: ${autoFlat ? 'On' : 'Off'}</button>
+    <button class="btn ghost small" data-act="nudgeCycle">Nudge: ${nudgeLabel(L.nudge)}</button>
+    <button class="btn ghost small" data-act="roundCheckToggle">Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
+    <button class="btn ghost small" data-act="autoFlatToggle">Lay flat → table view: ${autoFlat ? 'On' : 'Off'}</button>
   </div>
   <p class="small muted" style="text-align:center">${L.active == null
-    ? 'Table time: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
-    : 'Tap a card to give that player the turn. Use ⚔️ Table for combat or discussion.'}</p>`;
+    ? 'Parley: the game clock runs but no player is charged. Tap a card or Next turn to resume turns.'
+    : 'Tap a card to give that player the turn. Use Parley for combat, discussion or the end of a round.'}</p>`;
 }
 
 function perkChips(s, i) {
   return `<div class="perks">${PERKS.map(([k, ico, , short]) => {
     const r = perkVal(s[k]);
-    return `<button class="perk ${r !== null ? 'on' : ''}" data-act="perk" data-k="${k}" data-i="${i}" aria-pressed="${r !== null}">${ico} ${short}${r !== null ? ` <small>R${r}</small>` : ''}</button>`;
+    return `<button class="perk ${r !== null ? 'on' : ''}" data-act="perk" data-k="${k}" data-i="${i}" aria-pressed="${r !== null}">${short}${r !== null ? ` <small>${roman(r)}</small>` : ''}</button>`;
   }).join('')}</div>`;
 }
 
@@ -794,18 +815,18 @@ function quadView() {
         <span class="hround">R${L.round}</span>
         <span class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</span>
         <button class="hbtn primary" data-act="next" aria-label="Next turn">▶</button>
-        <button class="hbtn ${L.active == null ? 'on' : ''}" data-act="tableTime" aria-label="Table time">⚔️</button>
+        <button class="hbtn ${L.active == null ? 'on' : ''}" data-act="tableTime" aria-label="Parley"><svg class="star" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 C10.6 6.5 13.5 9.4 19 10 C13.5 10.6 10.6 13.5 10 19 C9.4 13.5 6.5 10.6 1 10 C6.5 9.4 9.4 6.5 10 1 Z"/></svg></button>
         <button class="hbtn" data-act="hubMenu" aria-label="Menu">☰</button>
       </div>
       ${hubOpen ? `
       <div class="hubmenu">
-        <button class="btn" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button>
+        <button class="btn" data-act="pause">${liveRunning() ? 'Pause' : '▶ Resume'}</button>
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
-        <button class="btn" data-act="nudgeCycle">⏰ ${nudgeLabel(L.nudge)}</button>
-        <button class="btn" data-act="roundCheckToggle">🧾 Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
-        <button class="btn" data-act="autoFlatToggle">📱 Auto when flat: ${autoFlat ? 'on' : 'off'}</button>
+        <button class="btn" data-act="nudgeCycle">${nudgeLabel(L.nudge)}</button>
+        <button class="btn" data-act="roundCheckToggle">Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
+        <button class="btn" data-act="autoFlatToggle">Auto when flat: ${autoFlat ? 'on' : 'off'}</button>
         <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Facing players' : 'All upright'}</button>
-        <button class="btn" data-act="quadOff">▭ Exit table view</button>
+        <button class="btn" data-act="quadOff">Exit table view</button>
         <button class="btn" data-act="leaveGame">⇄ All games</button>
         <button class="btn danger" data-act="end">End game</button>
       </div>` : ''}
@@ -862,7 +883,7 @@ function endView() {
       <span class="grow">Game length (minutes)</span>
       <input type="number" inputmode="numeric" min="0" style="width:90px" value="${esc(L.manualMinutes ?? '')}" data-field="manualMinutes">
     </div>` : `
-    <p class="muted small" style="margin:10px 0 0">⏱ ${clock(tRead(L.clock))}</p>`}
+    <p class="muted small" style="margin:10px 0 0">Game clock ${clock(tRead(L.clock))}</p>`}
   </div>
 
   <div class="card">
@@ -876,7 +897,7 @@ function endView() {
     <textarea data-field="notes">${esc(L.notes || '')}</textarea>
   </div>
 
-  <button class="btn primary big" data-act="saveGame">Save game 🏆</button>
+  <button class="btn primary big" data-act="saveGame">Save game </button>
   <div class="row" style="margin-top:10px">
     ${L.manual ? '' : '<button class="btn ghost grow" data-act="backToTable">← Back to table</button>'}
     <button class="btn ghost grow" data-act="leaveGame">⇄ All games</button>
@@ -983,11 +1004,11 @@ function statsView() {
   const fast = timed[timed.length - 1];
   const picked = st.L.slice().sort((a, b) => b.games - a.games)[0];
   const facts = [];
-  if (n >= 2 && st.blowout && st.blowout.m > 0) facts.push(['💀', `Biggest stomp: <b>${esc(pName(st.blowout.g.seats[st.blowout.g.winner]?.playerId))}</b> won by ${st.blowout.m} VP on ${dateStr(st.blowout.g.endedAt)}`]);
-  if (n >= 2 && st.closest && st.closest.g !== st.blowout?.g) facts.push(['🔪', `Closest finish: ${st.closest.m === 0 ? 'a dead tie on VP, settled by tiebreakers' : `${st.closest.m} VP`} (${dateStr(st.closest.g.endedAt)})`]);
-  if (n >= 2 && st.longest) facts.push(['🐌', `Longest game: <b>${dur(st.longest.durationMs)}</b> on ${dateStr(st.longest.endedAt)}`]);
-  if (slow && fast && slow !== fast) facts.push(['🧠', `Slowest thinker: <b>${esc(slow.p.name)}</b> at ${clock(slow.turnMs / slow.turns)} per turn. Fastest: <b>${esc(fast.p.name)}</b> at ${clock(fast.turnMs / fast.turns)}`]);
-  if (picked && picked.games) facts.push(['🎭', `Most picked leader: <b>${esc(lName(picked.l.id))}</b> (${picked.games} game${picked.games === 1 ? '' : 's'})`]);
+  if (n >= 2 && st.blowout && st.blowout.m > 0) facts.push(['✦', `Biggest stomp: <b>${esc(pName(st.blowout.g.seats[st.blowout.g.winner]?.playerId))}</b> won by ${st.blowout.m} VP on ${dateStr(st.blowout.g.endedAt)}`]);
+  if (n >= 2 && st.closest && st.closest.g !== st.blowout?.g) facts.push(['✦', `Closest finish: ${st.closest.m === 0 ? 'a dead tie on VP, settled by tiebreakers' : `${st.closest.m} VP`} (${dateStr(st.closest.g.endedAt)})`]);
+  if (n >= 2 && st.longest) facts.push(['✦', `Longest game: <b>${dur(st.longest.durationMs)}</b> on ${dateStr(st.longest.endedAt)}`]);
+  if (slow && fast && slow !== fast) facts.push(['✦', `Slowest thinker: <b>${esc(slow.p.name)}</b> at ${clock(slow.turnMs / slow.turns)} per turn. Fastest: <b>${esc(fast.p.name)}</b> at ${clock(fast.turnMs / fast.turns)}`]);
+  if (picked && picked.games) facts.push(['✦', `Most picked leader: <b>${esc(lName(picked.l.id))}</b> (${picked.games} game${picked.games === 1 ? '' : 's'})`]);
 
   return `
   <div class="kpis">
@@ -1052,7 +1073,7 @@ function editView() {
     ${g.seats.map((s, i) => `
     <div class="edit-seat" style="--c:${seatColor(s, i)}">
       <div class="row">
-        <button class="dot" data-act="cycleColor" data-scope="edit" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change"></button>
+        <button class="dot" data-act="pickColor" data-scope="edit" data-i="${i}" aria-label="Colour: ${COLOR_NAMES[colorIdx(s, i)]}. Tap to change"></button>
         <span class="ordmove">
           <button class="mini" data-act="editMove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(pName(s.playerId))} earlier in turn order">▲</button>
           <button class="mini" data-act="editMove" data-i="${i}" data-d="1" ${i === g.seats.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(pName(s.playerId))} later in turn order">▼</button>
@@ -1063,7 +1084,7 @@ function editView() {
       </div>
       <div class="stat-row">
         ${STAT_FIELDS.map(([f, l]) => `<label><span>${l}</span><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-scope="edit" data-field="${f}" data-i="${i}"></label>`).join('')}
-        ${PERKS.map(([k, ico, , short]) => `<label><span>${ico} ${short} rd</span><input type="number" inputmode="numeric" min="0" placeholder="—" value="${perkVal(s[k]) ?? ''}" data-scope="edit" data-field="${k}" data-i="${i}"></label>`).join('')}
+        ${PERKS.map(([k, ico, , short]) => `<label><span>${short} rd</span><input type="number" inputmode="numeric" min="0" placeholder="—" value="${perkVal(s[k]) ?? ''}" data-scope="edit" data-field="${k}" data-i="${i}"></label>`).join('')}
       </div>
     </div>`).join('')}
   </div>
@@ -1085,31 +1106,31 @@ function editView() {
 
 function historyView() {
   if (editing) return editView();
-  if (!S.games.length) return `<div class="empty"><div class="e">📜</div>No games logged yet. Go play.</div>`;
+  if (!S.games.length) return `<div class="empty">No games logged yet. Go play.</div>`;
   return S.games.slice().reverse().map(g => {
     const w = g.seats[g.winner];
     const ranked = rankSeats(g.seats);
     return `
     <details class="game">
       <summary>
-        <div class="row"><span class="ttl grow">🏆 ${esc(pName(w?.playerId))} <span class="muted">as ${esc(lName(w?.leaderId))}</span></span><span class="small muted">${dur(g.durationMs)}</span></div>
+        <div class="row"><span class="ttl grow">${esc(pName(w?.playerId))} <span class="muted">as ${esc(lName(w?.leaderId))}</span></span><span class="small muted">${dur(g.durationMs)}</span></div>
         <div class="small muted">${dateStr(g.endedAt)} · ${g.seats.length} players · ended round ${num(g.rounds) || '?'} · ${ranked.map(r => `${esc(pName(r.s.playerId))} ${num(r.s.vp)}`).join(' · ')}</div>
       </summary>
       <div class="body scroll-x">
         <table class="score-table">
-          <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>Perks</th><th>⏱/turn</th></tr>
+          <tr><th>Player</th>${STAT_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>Perks</th><th>Per turn</th></tr>
           ${ranked.map(({ s, i }) => `
           <tr style="--c:${seatColor(s, i)}">
-            <td><div class="pname">${g.orderTracked && i === 0 ? `<img class="hfp" src="${FP_IMG}" alt="First player" title="First player">` : ''}${esc(pName(s.playerId))}${i === g.winner ? ' 🏆' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}${g.orderTracked ? ` · ${ORD[i]}` : ''}</div></td>
+            <td><div class="pname">${g.orderTracked && i === 0 ? `<img class="hfp" src="${FP_IMG}" alt="First player" title="First player">` : ''}${esc(pName(s.playerId))}${i === g.winner ? ' ' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}${g.orderTracked ? ` · ${ORD[i]}` : ''}</div></td>
             ${STAT_FIELDS.map(([f]) => `<td>${num(s[f])}</td>`).join('')}
-            <td class="nowrap">${PERKS.map(([k, ico]) => perkVal(s[k]) !== null ? `${ico}${perkVal(s[k])}` : '').filter(Boolean).join(' ') || '—'}</td>
+            <td class="nowrap">${PERKS.map(([k, , , short]) => perkVal(s[k]) !== null ? `${short} ${roman(perkVal(s[k]))}` : '').filter(Boolean).join(' ') || '—'}</td>
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
           </tr>`).join('')}
         </table>
-        ${g.tableMs ? `<p class="small muted">⚔️ Table time (combat & discussion): ${clock(g.tableMs)}</p>` : ''}
+        ${g.tableMs ? `<p class="small muted">Parley time (combat, discussion, round ends): ${clock(g.tableMs)}</p>` : ''}
         ${g.notes ? `<p>“${esc(g.notes)}”</p>` : ''}
         <div class="row">
-          <button class="btn ghost small" data-act="editGame" data-id="${esc(g.id)}">✏️ Edit</button>
+          <button class="btn ghost small" data-act="editGame" data-id="${esc(g.id)}">Edit</button>
           <button class="btn ghost small" data-act="deleteGame" data-id="${esc(g.id)}">Delete game</button>
         </div>
       </div>
@@ -1138,7 +1159,7 @@ function rosterView() {
     ${S.leaders.map(l => `
     <div class="list-item">
       <label class="pic" title="Upload a picture">
-        ${leaderImg(l.id) ? `<img class="limg" src="${esc(leaderImg(l.id))}" alt="">` : '<span>📷</span>'}
+        ${leaderImg(l.id) ? `<img class="limg" src="${esc(leaderImg(l.id))}" alt="">` : '<span class="addart">+ Art</span>'}
         <input type="file" accept="image/*" data-change="leaderImg" data-id="${esc(l.id)}" hidden>
       </label>
       <div class="grow" style="display:grid;gap:4px">
@@ -1148,10 +1169,10 @@ function rosterView() {
       <input type="number" min="0" inputmode="numeric" value="${l.legacyWins || 0}" data-edit="leader.legacyWins" data-id="${esc(l.id)}">
       <div style="display:grid;gap:4px">
         <button class="mini" data-act="delLeader" data-id="${esc(l.id)}" aria-label="remove leader">✕</button>
-        ${l.img ? `<button class="mini" data-act="clearImg" data-id="${esc(l.id)}" aria-label="remove picture" title="Remove picture">🚫</button>` : ''}
+        ${l.img ? `<button class="mini" data-act="clearImg" data-id="${esc(l.id)}" aria-label="remove picture" title="Remove picture">✕</button>` : ''}
       </div>
     </div>`).join('')}
-    <p class="small muted">Tap 📷 to add a picture of a leader. It shows behind their player in table view.</p>
+    <p class="small muted">Tap + Art to add a picture of a leader. It shows behind their player in table view.</p>
     <button class="btn ghost" style="margin-top:10px" data-act="addLeader">＋ Add leader (e.g. expansions)</button>
   </div>
 
@@ -1217,6 +1238,18 @@ const actions = {
     else if (busyPlayers().has(id)) return toast(`${pName(id)} is already playing at table ${busyPlayers().get(id)}.`);
     else if (st.seats.length >= MAX_SEATS) return toast('Four players max. Someone sits this one out (or starts another table).');
     else st.seats.push({ playerId: id, leaderId: '', color: pickColor(id, st.seats) });
+  },
+  async pickColor({ i, scope }) {
+    // One tap on the swatch you want. If someone else has it, you swap.
+    const seats = scope === 'edit' ? editing?.seats : ensureSetup().seats;
+    if (!seats) return;
+    seats.forEach((x, k) => { x.color = colorIdx(x, k); });
+    const me = seats[+i];
+    const k = await pickColorDialog(pName(me.playerId), me.color, seats.map((x, n) => n === +i ? null : x));
+    if (k == null || k === me.color) return;
+    const other = seats.find(x => x !== me && x.color === k);
+    if (other) { other.color = me.color; toast(`${pName(me.playerId)} ⇄ ${pName(other.playerId)}: colours swapped`); }
+    me.color = k;
   },
   cycleColor({ i, scope }) {
     // Next colour; if another seat already has it, the two swap.
@@ -1419,7 +1452,7 @@ const actions = {
     // Same table, same seats for a rematch (leaders cleared).
     S.setup = { ...ensureSetup(), vpTarget: L.vpTarget, seats: L.seats.map(x => ({ playerId: x.playerId, leaderId: '', color: x.color })) };
     tab = 'stats';
-    toast(`🏆 ${pName(w.playerId)} wins as ${lName(w.leaderId)}. The spice must flow.`);
+    toast(`${pName(w.playerId)} wins as ${lName(w.leaderId)}. The spice must flow.`);
   },
   editGame({ id }) {
     const g = S.games.find(x => x.id === id);
