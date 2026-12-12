@@ -528,3 +528,37 @@ input[type=text], input[type=number], input[type=date], select, textarea { backg
 .seat.active { box-shadow: 0 0 0 1px rgba(243,205,94,.5), 0 0 20px -6px rgba(243,205,94,.5), inset 0 1px 0 rgba(255,255,255,.07); }
 .toast { background: #f0dfbf; color: var(--ink); }
 .toast { bottom: calc(74px + env(safe-area-inset-bottom)); width: max-content; max-width: 92vw; font-size: 14px; padding: 8px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+
+/* ---------- iPad / tablet: symmetric player grid (phones unaffected, < 700px) ---------- */
+@media (min-width: 700px) {
+  .seats.n2, .seats.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* 2 or 2×2 */
+  .seats.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seats { gap: 14px; }
+  .seat .tbig { font-size: 56px; }
+}
+/* wide landscape tablet: four in a row, using the full width */
+@media (min-width: 900px) and (orientation: landscape) {
+  body.live main { max-width: 1240px; }
+  .seats.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* tablet: bigger type so the whole table can read the times */
+@media (min-width: 700px) {
+  .seat { padding: 16px; gap: 10px; }
+  .seat .tbig { font-size: clamp(56px, min(9vh, 11vw), 128px); margin: 8px 0 4px; }
+  .seat .who { font-size: 20px; }
+  .seat .ldr { font-size: 15px; }
+  .seat .ava { width: 56px; height: 56px; }
+  .seat .fp { width: 42px; height: 42px; top: 12px; right: 12px; }
+  .seat.first .idrow { padding-right: 46px; }
+  .seat .vpl { font-size: 14px; }
+  .seat .perk { min-height: 52px; font-size: 15px; }
+  .nbar { height: 6px; border-radius: 3px; }
+  .drum { height: 84px; }
+  .drum .clock { font-size: 52px; }
+  .round b.rnum { font-size: 34px; }
+  .round .mini { width: 44px; height: 44px; font-size: 18px; }
+  .livebar .btn { padding: 20px; font-size: 19px; }
+}
+@media (min-width: 900px) and (orientation: landscape) {
+  .seat .tbig { font-size: clamp(52px, min(11vh, 6.4vw), 120px); }
+}
