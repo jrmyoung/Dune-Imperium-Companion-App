@@ -428,31 +428,6 @@ function ask(msg, { ok = 'OK', danger = false, input = false, placeholder = '' }
   });
 }
 
-function perkDialog(title, cur, maxR) {
-  return new Promise(resolve => {
-    const m = document.getElementById('modal');
-    let r = Math.min(Math.max(1, cur || 1), maxR);
-    const draw = () => {
-      m.innerHTML = `<div class="sheet perkdlg" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-        <p>${esc(title)}</p>
-        <div class="small muted" style="text-align:center">Taken in round</div>
-        <div class="stepper"><button class="btn" data-p="dn" ${r <= 1 ? 'disabled' : ''} aria-label="Earlier round">−</button><b>${roman(r)}</b><button class="btn" data-p="up" ${r >= maxR ? 'disabled' : ''} aria-label="Later round">+</button></div>
-        <button class="btn primary big" data-p="ok">Save</button>
-        <div class="row"><button class="btn danger grow" data-p="remove">Remove</button><button class="btn ghost grow" data-p="cancel">Cancel</button></div>
-      </div>`;
-    };
-    draw(); m.classList.add('show');
-    m.onclick = e => {
-      const b = e.target.closest('[data-p]');
-      if (!b && e.target !== m) return;
-      const a = b ? b.dataset.p : 'cancel';
-      if (a === 'up' || a === 'dn') { r = Math.min(maxR, Math.max(1, r + (a === 'up' ? 1 : -1))); draw(); return; }
-      m.classList.remove('show'); m.innerHTML = ''; m.onclick = null;
-      resolve(a === 'ok' ? r : a === 'remove' ? 'remove' : null);
-    };
-  });
-}
-
 function pickColorDialog(who, cur, others) {
   return new Promise(resolve => {
     const m = document.getElementById('modal');
@@ -773,7 +748,6 @@ function liveView() {
       <div class="tbig"><span id="turn-${i}">0:00</span></div>
       <div class="nbar"><i id="nb-${i}"></i></div>
       <div class="vpl">${L.active === i ? `<span class="turnflag">Their turn</span> · ${ordinal(rTurns(s))} this round` : `${rTurns(s)} turn${rTurns(s) === 1 ? '' : 's'} this round`}</div>
-      ${perkChips(s, i)}
     </div>`).join('')}
   </div>
   <div class="nudge-bar" id="nudge" hidden>
@@ -809,7 +783,7 @@ function liveView() {
 function perkChips(s, i) {
   return `<div class="perks">${PERKS.map(([k, ico, , short]) => {
     const r = perkVal(s[k]);
-    return `<button class="perk ${r !== null ? 'on' : ''}" data-act="perk" data-k="${k}" data-i="${i}" aria-pressed="${r !== null}">${short}${r !== null ? ` <small>${roman(r)}</small>` : ''}</button>`;
+    return `<button class="perk ${r !== null ? 'on' : ''}" data-act="perk" data-k="${k}" data-i="${i}" aria-pressed="${r !== null}">${short}</button>`;
   }).join('')}</div>`;
 }
 
@@ -838,7 +812,6 @@ function quadCard(i) {
         <span id="turn-${i}">0:00</span>
         <div class="qflag">${L.active === i ? 'Their turn' : ''}</div>
       </div>
-      ${perkChips(s, i)}
     </div>
   </div>`;
 }
@@ -935,7 +908,7 @@ function endView() {
   </div>
 
   <div class="card">
-    <div class="small muted" style="margin-bottom:8px">Who got the Swordmaster and a High Council seat? (tap to toggle; the round is saved)</div>
+    <div class="small muted" style="margin-bottom:8px">Who had the Swordmaster and a High Council seat at the end? (tap to toggle)</div>
     ${L.seats.map((s, i) => `
     <div class="row perkrow" style="--c:${seatColor(s, i)}"><span class="pname grow">${esc(pName(s.playerId))}</span>${perkChips(s, i)}</div>`).join('')}
   </div>
@@ -993,16 +966,16 @@ function perkStats() {
         if (g.perkRoundsTracked) { timed++; rounds += r; }
       } else { not++; if (won) notWin++; }
     });
-    return `<tr><td class="nm">${ico} ${name}</td><td>${got}</td><td>${pct(gotWin, got)}</td><td>${pct(notWin, not)}</td><td>${timed ? (rounds / timed).toFixed(1) : '—'}</td></tr>`;
+    return `<tr><td class="nm">${ico} ${name}</td><td>${got}</td><td>${pct(gotWin, got)}</td><td>${pct(notWin, not)}</td></tr>`;
   }).join('');
   return `
   <h2>Swordmaster &amp; High Council <span class="small muted">(${games.length} game${games.length === 1 ? '' : 's'})</span></h2>
   <div class="card scroll-x">
     <table class="board">
-      <tr><th>Perk</th><th>Taken</th><th>Win% with</th><th>Win% w/o</th><th>Avg rd</th></tr>
+      <tr><th>Perk</th><th>Taken</th><th>Win% with</th><th>Win% w/o</th></tr>
       ${rows}
     </table>
-    <p class="small muted" style="margin:8px 0 0">Avg rd counts only games played with the timer from now on${(() => { const t = games.filter(g => g.perkRoundsTracked).length; return t ? ` (${t} so far)` : ' (none yet)'; })()}.</p>
+    <p class="small muted" style="margin:8px 0 0">Who held each at the end of the game.</p>
   </div>`;
 }
 
@@ -1132,8 +1105,8 @@ function editView() {
       </div>
       <div class="stat-row">
         ${STAT_FIELDS.map(([f, l]) => `<label><span>${l}</span><input type="number" inputmode="numeric" min="0" value="${num(s[f])}" data-scope="edit" data-field="${f}" data-i="${i}"></label>`).join('')}
-        ${PERKS.map(([k, ico, , short]) => `<label><span>${short} rd</span><input type="number" inputmode="numeric" min="0" placeholder="—" value="${perkVal(s[k]) ?? ''}" data-scope="edit" data-field="${k}" data-i="${i}"></label>`).join('')}
       </div>
+      <div class="perks">${PERKS.map(([k, , name, short]) => `<button class="perk ${perkVal(s[k]) !== null ? 'on' : ''}" data-act="editPerk" data-k="${k}" data-i="${i}" aria-pressed="${perkVal(s[k]) !== null}" title="${name}">${short}</button>`).join('')}</div>
     </div>`).join('')}
   </div>
   <div class="card">
@@ -1171,7 +1144,7 @@ function historyView() {
           <tr style="--c:${seatColor(s, i)}">
             <td><div class="pname">${g.orderTracked && i === 0 ? `<img class="hfp" src="${FP_IMG}" alt="First player" title="First player">` : ''}${esc(pName(s.playerId))}${i === g.winner ? ' ' : ''}</div><div class="small muted">${esc(lName(s.leaderId))}${g.orderTracked ? ` · ${ORD[i]}` : ''}</div></td>
             ${STAT_FIELDS.map(([f]) => `<td>${num(s[f])}</td>`).join('')}
-            <td class="nowrap">${PERKS.map(([k, , , short]) => perkVal(s[k]) !== null ? `${short} ${roman(perkVal(s[k]))}` : '').filter(Boolean).join(' ') || '—'}</td>
+            <td class="nowrap">${PERKS.map(([k, , , short]) => perkVal(s[k]) !== null ? short : '').filter(Boolean).join(' ') || '—'}</td>
             <td>${s.turns ? clock(s.turnMs / s.turns) : '—'}</td>
           </tr>`).join('')}
         </table>
@@ -1328,6 +1301,10 @@ const actions = {
     st.seats = rotateSeats(st.seats, i);
     toast(`${pName(st.seats[0].playerId)} has the first-player marker`);
   },
+  editPerk({ i, k }) {
+    const s = editing?.seats[+i]; if (!s) return;
+    s[k] = perkVal(s[k]) !== null ? null : (num(editing.rounds) || 1);
+  },
   editMove({ i, d }) {
     if (!editing) return;
     const a = +i, b = a + +d, seats = editing.seats;
@@ -1451,14 +1428,8 @@ const actions = {
     const L = S.live, s = L?.seats[i];
     if (!s) return;
     const [, ico, name] = PERKS.find(p => p[0] === k);
-    if (perkVal(s[k]) === null) { s[k] = num(L.round) || 1; buzz(30); toast(`${pName(s.playerId)} takes the ${name} (round ${s[k]})`); return; }
-    // already held: fix the round it was taken in, or remove it
-    return perkDialog(`${pName(s.playerId)} · ${name}`, perkVal(s[k]), Math.max(num(L.round), perkVal(s[k]), 1)).then(r => {
-      if (r == null || !S.live || S.live.seats[i] !== s) return;
-      if (r === 'remove') { s[k] = null; toast(`${pName(s.playerId)}: ${name} removed`); }
-      else { s[k] = r; toast(`${pName(s.playerId)}: ${name} taken in round ${r}`); }
-      save(); render();
-    });
+    if (perkVal(s[k]) !== null) s[k] = null;
+    else { s[k] = num(L.round) || 1; buzz(30); }
   },
   quadOn() {
     quadPref = 'on'; hubOpen = false;
