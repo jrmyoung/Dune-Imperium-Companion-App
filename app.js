@@ -697,7 +697,7 @@ function setupView() {
     </div>
   </div>
   <div class="row card">
-    <span class="grow">Turn nudge<br><span class="small muted">Alert when one player holds the turn this long</span></span>
+    <span class="grow">Thumper<br><span class="small muted">Calls the worm (red flash and beep) when one player holds the turn this long</span></span>
     <button class="btn" data-act="nudgeCycle">${nudgeLabel(st.nudge)}</button>
   </div>
   <div class="row card">
@@ -737,7 +737,7 @@ function liveView() {
     </div>`).join('')}
   </div>
   <div class="nudge-bar" id="nudge" hidden>
-    <div class="grow"><b id="nudge-msg"></b><div class="small">Forgot to pass the turn?</div></div>
+    <div class="grow"><b id="nudge-msg"></b><div class="small">The thumper is calling. Forgot to pass the turn?</div></div>
     <button class="btn primary" data-act="next">Next ▶</button>
     <button class="btn ghost" data-act="snooze">Still thinking</button>
   </div>
@@ -750,7 +750,7 @@ function liveView() {
   <button class="btn ghost newround" data-act="leaveGame">⇄ All games${liveIds().length > 1 ? ` (${liveIds().length} in progress)` : ''}</button>
   <button class="btn ghost newround" data-act="newRound">↻ New round ${L.round + 1} · ${esc(pName(L.seats[num(L.round) % L.seats.length].playerId))} goes first</button>
   <div class="row" style="justify-content:center;margin-top:8px">
-    <button class="btn ghost small" data-act="nudgeCycle">Nudge: ${nudgeLabel(L.nudge)}</button>
+    <button class="btn ghost small" data-act="nudgeCycle">Thumper: ${nudgeLabel(L.nudge)}</button>
     <button class="btn ghost small" data-act="roundCheckToggle">Checklist: ${L.roundCheck !== false ? 'On' : 'Off'}</button>
     <button class="btn ghost small" data-act="autoFlatToggle">Lay flat → table view: ${autoFlat ? 'On' : 'Off'}</button>
   </div>
@@ -822,7 +822,7 @@ function quadView() {
       <div class="hubmenu">
         <button class="btn" data-act="pause">${liveRunning() ? 'Pause' : '▶ Resume'}</button>
         <button class="btn" data-act="newRound">↻ New round ${L.round + 1}</button>
-        <button class="btn" data-act="nudgeCycle">${nudgeLabel(L.nudge)}</button>
+        <button class="btn" data-act="nudgeCycle">Thumper ${nudgeLabel(L.nudge)}</button>
         <button class="btn" data-act="roundCheckToggle">Checklist ${L.roundCheck !== false ? 'on' : 'off'}</button>
         <button class="btn" data-act="autoFlatToggle">Auto when flat: ${autoFlat ? 'on' : 'off'}</button>
         <button class="btn" data-act="flip">⟲ ${faceFlip ? 'Facing players' : 'All upright'}</button>
