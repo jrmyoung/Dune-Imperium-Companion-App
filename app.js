@@ -1,4 +1,4 @@
-/* Arrakis Ledger — Dune: Imperium Uprising companion.
+/* Imperial Diary (formerly Arrakis Ledger) — Dune: Imperium Uprising companion.
    Everything lives in localStorage under one key. No server, no build step. */
 'use strict';
 
@@ -360,6 +360,12 @@ async function connect() {
   }, failed);
 }
 
+// Roman numerals for round display (falls back to digits past 39).
+function roman(n) {
+  n = num(n); if (n < 1 || n > 39) return String(n);
+  return 'X'.repeat(Math.floor(n / 10)) + ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10];
+}
+
 /* ---------- end-of-round checklist (Uprising: Combat → Makers → Recall → next round) ---------- */
 function roundChecklist(L) {
   const next = num(L.round) + 1;
@@ -373,7 +379,7 @@ function roundChecklist(L) {
   return new Promise(resolve => {
     const m = document.getElementById('modal');
     m.innerHTML = `<div class="sheet checklist" role="dialog" aria-modal="true" aria-label="End of round ${esc(L.round)}">
-      <p><b>End of round ${esc(L.round)}</b></p>
+      <div class="cl-head"><span class="cl-k">End of round</span><span class="cl-n">${esc(roman(L.round))}</span></div>
       <div class="steps">${steps.map(([ico, t, sub], k) => `
         <button class="step" data-step="${k}" aria-pressed="false"><span class="ico">${ico}</span><span><b>${esc(t)}</b><br><span class="small muted">${esc(sub)}</span></span><span class="tick">✓</span></button>`).join('')}
       </div>
@@ -690,20 +696,22 @@ function liveView() {
   <div class="clockbar">
     <div class="round">
       <span class="lbl">Round</span>
-      <div class="ctl"><button class="mini" data-act="round-" aria-label="Undo a round (correction)" title="Correct the round number">−</button><b>${L.round}</b><button class="mini" data-act="newRound" aria-label="New round">+</button></div>
+      <div class="ctl"><button class="mini" data-act="round-" aria-label="Undo a round (correction)" title="Correct the round number">−</button><b class="rnum">${roman(L.round)}</b><button class="mini" data-act="newRound" aria-label="New round">+</button></div>
     </div>
-    <div class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</div>
+    <div class="drum"><div class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</div></div>
     <div class="pausebox"><button class="btn ${liveRunning() ? '' : 'primary'}" data-act="pause">${liveRunning() ? '⏸ Pause' : '▶ Resume'}</button></div>
   </div>
   <div class="seats n${L.seats.length}">
     ${L.seats.map((s, i) => `
     <div class="seat ${L.active === i ? 'active' : ''} ${firstSeat(L) === i ? 'first' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
       ${firstSeat(L) === i ? fpBadge('fp') : ''}
-      ${leaderImg(s.leaderId) ? `<img class="limg ava" src="${esc(leaderImg(s.leaderId))}" alt="">` : ''}
-      <div class="who">${esc(pName(s.playerId))}</div>
-      <div class="ldr">${esc(lName(s.leaderId))}</div>
+      <div class="idrow">
+        ${leaderImg(s.leaderId) ? `<img class="limg ava" src="${esc(leaderImg(s.leaderId))}" alt="">` : `<span class="ava none"></span>`}
+        <div class="idtxt"><div class="who">${esc(pName(s.playerId))}</div><div class="ldr">${esc(lName(s.leaderId))}</div></div>
+      </div>
       <div class="tbig"><span id="turn-${i}">0:00</span></div>
-      <div class="vpl">${L.active === i ? '<span class="turnflag">● THEIR TURN</span>' : `thinking time · ${s.turns} turn${s.turns === 1 ? '' : 's'}`}</div>
+      <div class="nbar"><i id="nb-${i}"></i></div>
+      <div class="vpl">${L.active === i ? '<span class="turnflag">Their turn</span>' : `${s.turns} turn${s.turns === 1 ? '' : 's'}`}</div>
       ${perkChips(s, i)}
     </div>`).join('')}
   </div>
@@ -760,7 +768,7 @@ function quadCard(i) {
       </div>
       <div class="qtime">
         <span id="turn-${i}">0:00</span>
-        <div class="qflag">${L.active === i ? '● THEIR TURN' : ''}</div>
+        <div class="qflag">${L.active === i ? 'Their turn' : ''}</div>
       </div>
       ${perkChips(s, i)}
     </div>
@@ -1562,7 +1570,7 @@ document.addEventListener('change', e => {
         for (const g of S.games) await storeGame(g);
       }
       render(); toast('Backup imported.');
-    }).catch(() => toast('That file is not an Arrakis Ledger backup.'));
+    }).catch(() => toast('That file is not an Imperial Diary backup.'));
     return;
   }
   save();
@@ -1721,6 +1729,11 @@ function tick() {
   S.live.seats.forEach((s, i) => {
     const el = document.getElementById(`turn-${i}`);
     if (el) el.textContent = clock(tRead(s.turn));
+  });
+  const L = S.live, lim = num(L.nudge);
+  L.seats.forEach((s, i) => {
+    const b = document.getElementById(`nb-${i}`);
+    if (b) b.style.width = (L.active === i && lim > 0 ? Math.min(100, turnSegment(L) / (lim * 1000) * 100) : 0) + '%';
   });
   const tt = document.getElementById('table-time');
   if (tt) tt.textContent = clock(tRead(S.live.table || { acc: 0, since: null }));

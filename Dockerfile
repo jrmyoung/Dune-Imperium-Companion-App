@@ -1,4 +1,4 @@
-# Static hosting for Arrakis Ledger. No build step: nginx just serves the files.
+# Static hosting for Imperial Diary. No build step: nginx just serves the files.
 FROM nginx:1.27-alpine
 COPY index.html app.js styles.css sw.js manifest.webmanifest /usr/share/nginx/html/
 COPY icons /usr/share/nginx/html/icons

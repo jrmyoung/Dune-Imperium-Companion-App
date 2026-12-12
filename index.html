@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1a120b">
+<meta name="theme-color" content="#5e4139">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Arrakis Ledger · Dune Imperium Uprising Companion</title>
-<meta name="claude:search" content="A score tracker and stats ledger for the board game Dune: Imperium Uprising. Run a live game with a clock, turn timer and victory point counters, then log final scores. Browse player and leader win counts, win rates, play time and game history. Dark desert-and-spice styled phone app, similar to a Lotus-style life counter for card games.">
+<title>Imperial Diary</title>
+<meta name="claude:search" content="A score tracker and stats ledger for the board game Dune: Imperium Uprising. Run a live game with a clock, turn timer and victory point counters, then log final scores. Browse player and leader win counts, win rates, play time and game history. Brown-cloth and gold-foil styled phone app, themed on the Imperial Diary of Princess Irulan, similar to a Lotus-style life counter for card games.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/josefin-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/monoton.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
-  <h1>Arrakis Ledger</h1>
-  <span class="sub">Uprising companion</span>
+  <svg class="emblem" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14"/><path d="M15 5 C15.8 11 19 14.2 25 15 C19 15.8 15.8 19 15 25 C14.2 19 11 15.8 5 15 C11 14.2 14.2 11 15 5 Z"/></svg>
+  <div><h1>Imperial Diary</h1><span class="sub">Dune: Imperium Uprising</span></div>
 </header>
 <main id="view"></main>
 <nav class="tabs">

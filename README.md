@@ -1,4 +1,4 @@
-# Arrakis Ledger: Dune: Imperium Uprising companion
+# Imperial Diary: Dune: Imperium Uprising companion
 
 A phone-first scorekeeper and stats tracker for our Uprising games, loosely modeled on Lotus for MTG:
 a big tap-friendly table screen during the game, and a ledger of who won afterwards.
