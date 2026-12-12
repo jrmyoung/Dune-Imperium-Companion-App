@@ -1755,17 +1755,17 @@ function beep() {
       { const g = ac.createGain(); hit(g, at, 0.08 * s, 0.7, 0.03); noise(at, 0.75, [filt('bandpass', 1700, 0.7)], g); }
     };
     const pattern = [];
-    for (let r = 0; r < 4; r++) pattern.push([T + 0.45 + r * 1.05, 1], [T + 0.45 + r * 1.05 + 0.3, 0.75]);
+    for (let r = 0; r < 4; r++) pattern.push([T + 0.55 + r * 1.6, 1], [T + 0.55 + r * 1.6 + 0.45, 0.75]);
     pattern.forEach(([at, st], k) => {
       pulse(at, st);
       if (k % 2 === 0) {
         // 3 noise uplift: rising whoosh into the first hit of each pair
         const g = ac.createGain(), bp = filt('bandpass', 300, 1.2);
-        g.gain.setValueAtTime(0.0001, at - 0.4); g.gain.exponentialRampToValueAtTime(0.13, at - 0.01); g.gain.setValueAtTime(0.0001, at);
-        bp.frequency.setValueAtTime(140, at - 0.4); bp.frequency.exponentialRampToValueAtTime(1100, at);
-        noise(at - 0.4, 0.42, [bp], g);
+        g.gain.setValueAtTime(0.0001, at - 0.5); g.gain.exponentialRampToValueAtTime(0.13, at - 0.01); g.gain.setValueAtTime(0.0001, at);
+        bp.frequency.setValueAtTime(140, at - 0.5); bp.frequency.exponentialRampToValueAtTime(1100, at);
+        noise(at - 0.5, 0.52, [bp], g);
         // 7 pepper grinder: ratchet clicks winding up before the hit
-        for (let c = 0; c < 7; c++) { const t = at - 0.3 + c * 0.034, gc = ac.createGain(); hit(gc, t, 0.07 + c * 0.012, 0.014, 0.001); noise(t, 0.02, [filt('bandpass', 1300, 6)], gc); }
+        for (let c = 0; c < 7; c++) { const t = at - 0.38 + c * 0.048, gc = ac.createGain(); hit(gc, t, 0.07 + c * 0.012, 0.014, 0.001); noise(t, 0.02, [filt('bandpass', 1300, 6)], gc); }
       }
     });
   } catch (_) { /* no sound: the flash still shows */ }
