@@ -579,3 +579,19 @@ input[type=text], input[type=number], input[type=date], select, textarea { backg
 /* during Parley nobody is active: don't dim the whole table */
 .quad.parley .qcard:not(.active) { filter: none; }
 .quad.parley .qcard:not(.active) .qtime > span { color: var(--sand); }
+
+/* ---------- live cards: same colour wash as table view ---------- */
+.seat.active {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--c) 55%, transparent) 0%, color-mix(in srgb, var(--c) 30%, transparent) 55%, color-mix(in srgb, var(--c) 50%, transparent) 100%),
+    linear-gradient(180deg, var(--panel-a) 0%, var(--panel-b) 100%);
+  border: 3px solid var(--c);
+  box-shadow: 0 0 0 2px var(--c), 0 0 28px 2px color-mix(in srgb, var(--c) 65%, transparent);
+}
+.seat.active .tbig, .seat.active .turnflag, .seat.active .vpl .turnflag { color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+.seat.active .ldr { color: #fff; opacity: .85; }
+.seat.active .nbar { background: rgba(0,0,0,.3); }
+.seat.active .perk { background: rgba(40,26,22,.55); }
+.seat.active .perk.on { background: #6e5240; }
+.seats:not(.parley) .seat:not(.active) { filter: saturate(.55) brightness(.75); transition: filter .25s; }
+.seats:not(.parley) .seat:not(.active) .tbig { color: var(--dim); }

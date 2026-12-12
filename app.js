@@ -732,7 +732,7 @@ function liveView() {
     <div class="drum"><div class="clock ${liveRunning() ? '' : 'paused'}" id="clock">0:00</div></div>
     <div class="pausebox"><button class="btn ${liveRunning() ? '' : 'primary'}" data-act="pause">${liveRunning() ? 'Pause' : '▶ Resume'}</button></div>
   </div>
-  <div class="seats n${L.seats.length}">
+  <div class="seats n${L.seats.length} ${L.active == null ? 'parley' : ''}">
     ${L.seats.map((s, i) => `
     <div class="seat ${L.active === i ? 'active' : ''} ${firstSeat(L) === i ? 'first' : ''}" style="--c:${seatColor(s, i)}" data-act="setActive" data-i="${i}" data-seat="${i}">
       ${firstSeat(L) === i ? fpBadge('fp') : ''}
