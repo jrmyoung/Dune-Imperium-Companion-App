@@ -906,12 +906,17 @@ function perkStats() {
   const games = S.games.filter(g => g.seats.some(x => 'sm' in x || 'hc' in x));
   if (!games.length) return '';
   const rows = PERKS.map(([k, ico, name]) => {
-    let got = 0, gotWin = 0, not = 0, notWin = 0, rounds = 0;
+    let got = 0, gotWin = 0, not = 0, notWin = 0, rounds = 0, timed = 0;
     for (const g of games) g.seats.forEach((x, i) => {
       const r = perkVal(x[k]), won = i === g.winner;
-      if (r !== null) { got++; rounds += r; if (won) gotWin++; } else { not++; if (won) notWin++; }
+      if (r !== null) {
+        got++; if (won) gotWin++;
+        // The round it was taken only counts from live games saved since this
+        // was tracked: hand-logged and older games mostly recorded the final round.
+        if (g.perkRoundsTracked) { timed++; rounds += r; }
+      } else { not++; if (won) notWin++; }
     });
-    return `<tr><td class="nm">${ico} ${name}</td><td>${got}</td><td>${pct(gotWin, got)}</td><td>${pct(notWin, not)}</td><td>${got ? (rounds / got).toFixed(1) : '—'}</td></tr>`;
+    return `<tr><td class="nm">${ico} ${name}</td><td>${got}</td><td>${pct(gotWin, got)}</td><td>${pct(notWin, not)}</td><td>${timed ? (rounds / timed).toFixed(1) : '—'}</td></tr>`;
   }).join('');
   return `
   <h2>Swordmaster &amp; High Council <span class="small muted">(${games.length} game${games.length === 1 ? '' : 's'})</span></h2>
@@ -920,6 +925,7 @@ function perkStats() {
       <tr><th>Perk</th><th>Taken</th><th>Win% with</th><th>Win% w/o</th><th>Avg rd</th></tr>
       ${rows}
     </table>
+    <p class="small muted" style="margin:8px 0 0">Avg rd counts only games played with the timer from now on${(() => { const t = games.filter(g => g.perkRoundsTracked).length; return t ? ` (${t} so far)` : ' (none yet)'; })()}.</p>
   </div>`;
 }
 
@@ -1392,7 +1398,7 @@ const actions = {
     const winner = L.winnerOverride ?? rankSeats(L.seats)[0].i;
     const durationMs = L.manual ? num(L.manualMinutes) * 60000 : tRead(L.clock);
     S.games.push({
-      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), roundsTracked: true, orderTracked: true, vpTarget: L.vpTarget,
+      id: uid(), startedAt: L.startedAt, endedAt: now(), durationMs, tableMs: L.manual ? 0 : tRead(curTimer({ ...L, active: null })), rounds: num(L.round), roundsTracked: true, orderTracked: true, perkRoundsTracked: !L.manual, vpTarget: L.vpTarget,
       manual: !!L.manual, winner, notes: (L.notes || '').trim(),
       seats: L.seats.map(s => ({
         playerId: s.playerId, leaderId: s.leaderId, color: s.color, sm: perkVal(s.sm), hc: perkVal(s.hc), vp: num(s.vp), spice: num(s.spice), solari: num(s.solari),
